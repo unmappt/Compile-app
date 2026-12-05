@@ -9,6 +9,7 @@ import { usePathname } from 'next/navigation';
 import { useApplication } from "@/context/ApplicationContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useRouter } from 'next/navigation';
+import { CompileLogoMark } from '@/components/CompileLogo';
 
 export default function Sidebar() {
     const { userData, UserNameNormalized } = useApplication();
@@ -28,16 +29,9 @@ export default function Sidebar() {
     return (
          <aside className="w-64 shrink-0 hidden md:flex text-white p-3 flex flex-col h-screen sticky top-0 light:text-zinc-900">
             <div>
-                <div className="p-3 mb-4 border border-white/5 bg-white/[0.02]  rounded-2xl text-sm font-bold text-white flex flex-row items-center gap-2 light:bg-white light:border-zinc-200/80 light:shadow-sm light:text-zinc-900">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="40px" height="34px" className="border border-white/15 rounded-xl light:border-zinc-200">
-                        <rect width="100" height="100" rx="40" fill="#000000" />
-                        <g fill="#FFFFFF">
-                            <path d="M 50,28 L 80,48 H 65 L 50,39 L 35,48 H 20 Z" />
-                            <path d="M 50,43 L 80,63 H 65 L 50,54 L 35,63 H 20 Z" />
-                            <path d="M 50,58 L 80,78 H 65 L 50,69 L 35,78 H 20 Z" />
-                        </g>
-                    </svg>
-                    {t.nav.site}
+                <div className="p-3 mb-4 border border-white/5 bg-white/[0.02] rounded-2xl text-sm font-bold text-white flex flex-row items-center gap-2.5 light:bg-white light:border-zinc-200/80 light:shadow-sm light:text-zinc-900">
+                    <CompileLogoMark width={24} height={22} className="text-white light:text-zinc-900 shrink-0" />
+                    <span className="tracking-[0.12em] uppercase">{t.nav.site}</span>
                 </div>
                 <nav>
                     <ul className="space-y-1">

@@ -1,1222 +1,1562 @@
 'use client';
 
+import './landing.css';
+import { CompileLogoMark } from '@/components/CompileLogo';
 import { useLanguage } from '@/context/LanguageContext';
 import {
   ArrowRight,
-  Bell,
+  Bookmark,
   Briefcase,
-  ChevronDown,
+  Check,
   Code2,
-  Cpu,
-  FileCode2,
   GitBranch,
-  Layers,
-  Search,
-  Shield,
-  SlidersHorizontal,
+  Heart,
+  MessageCircle,
+  Send,
+  Sparkles,
+  Star,
+  Terminal,
   Users,
-  Zap,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from 'react';
 
-function Crosshair({ className = '' }: { className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`pointer-events-none select-none font-mono text-sm leading-none text-zinc-500/90 ${className}`}
-    >
-      +
-    </span>
-  );
+type PreviewTab = 'feed' | 'projects' | 'chat';
+type Seniority = 'Junior' | 'Middle' | 'Senior';
+type ProjectStage = 'In Development' | 'Beta' | 'Released';
+type CommunityRole = 'Owner' | 'Admin' | 'Moderator' | 'Member';
+
+interface DevlogItem {
+  id: string;
+  author: string;
+  handle: string;
+  role: string;
+  time: string;
+  project: string;
+  titleEn: string;
+  titleRu: string;
+  summaryEn: string;
+  summaryRu: string;
+  code: string;
+  tags: string[];
+  baseLikes: number;
+  comments: number;
 }
+
+interface ProjectItem {
+  id: string;
+  name: string;
+  stage: ProjectStage;
+  descEn: string;
+  descRu: string;
+  stack: string[];
+  baseStars: number;
+  devlogs: number;
+}
+
+interface ChatMessage {
+  id: string;
+  from: 'peer' | 'me';
+  textEn: string;
+  textRu: string;
+  time: string;
+}
+
+interface VacancyTemplate {
+  id: string;
+  company: string;
+  roleEn: string;
+  roleRu: string;
+  format: string;
+  seniority: Seniority;
+  requiredStack: string[];
+  comp: string;
+}
+
+const DEVLOGS: DevlogItem[] = [
+  {
+    id: 'signalr-backpressure',
+    author: 'Artem Volkov',
+    handle: '@avolkov',
+    role: 'Staff Backend Engineer',
+    time: '14m ago',
+    project: 'Compile Core',
+    titleEn: 'Bounded Channels for SignalR /chathub Backpressure',
+    titleRu: 'Ограниченные каналы для backpressure в SignalR /chathub',
+    summaryEn:
+      'Moved presence & typing fan-out to System.Threading.Channels so slow WebSocket clients never stall active chat rooms.',
+    summaryRu:
+      'Вынес рассылку presence и typing-индикаторов в System.Threading.Channels — медленные клиенты больше не тормозят комнаты.',
+    code: `await _hub.Clients.Group(roomId).SendAsync(\n  "TypingState", new { userId, isTyping: true }\n);`,
+    tags: ['C#', '.NET 10', 'SignalR'],
+    baseLikes: 84,
+    comments: 12,
+  },
+  {
+    id: 'feed-scorer',
+    author: 'Elena Kim',
+    handle: '@ekim',
+    role: 'Frontend Architect',
+    time: '2h ago',
+    project: 'FeedRecommendationScorer',
+    titleEn: 'Stack-Overlap Ranking in FeedRecommendationScorer',
+    titleRu: 'Ранжирование ленты по совпадению стека',
+    summaryEn:
+      'Combined author stack intersection, engagement decay, and followed community weight into a deterministic O(n) pass.',
+    summaryRu:
+      'Объединили пересечение стека автора, затухание вовлечённости и вес сообществ в один детерминированный проход за O(n).',
+    code: `const score = stackOverlap * 0.45\n  + recencyDecay(post.createdAt) * 0.35\n  + communityBoost;`,
+    tags: ['TypeScript', 'Next.js', 'PostgreSQL'],
+    baseLikes: 129,
+    comments: 19,
+  },
+];
+
+const PROJECTS: ProjectItem[] = [
+  {
+    id: 'hyperflow',
+    name: 'HyperFlow Engine',
+    stage: 'Released',
+    descEn: 'Distributed CI pipeline runner with real-time SignalR log streaming.',
+    descRu: 'Распределённый CI-раннер со стримингом логов через SignalR.',
+    stack: ['.NET 10', 'SignalR', 'Docker'],
+    baseStars: 642,
+    devlogs: 18,
+  },
+  {
+    id: 'compile-ui',
+    name: 'Compile Design Kit',
+    stage: 'Beta',
+    descEn: 'Monochrome engineering UI primitives and KaTeX Markdown renderer.',
+    descRu: 'Монохромные UI-примитивы и рендерер Markdown + KaTeX.',
+    stack: ['Next.js', 'TypeScript', 'Tailwind'],
+    baseStars: 318,
+    devlogs: 11,
+  },
+  {
+    id: 'match-core',
+    name: 'VacancyMatch Core',
+    stage: 'In Development',
+    descEn: 'Real-time % Match scoring between developer stack and open roles.',
+    descRu: 'Расчёт % Match между стеком разработчика и вакансиями в реальном времени.',
+    stack: ['.NET 10', 'PostgreSQL', 'Next.js'],
+    baseStars: 194,
+    devlogs: 7,
+  },
+];
+
+const INITIAL_CHAT: ChatMessage[] = [
+  {
+    id: 'c1',
+    from: 'peer',
+    textEn: 'Saw your devlog on Channel backpressure — your profile hit 94% Match for our Platform team.',
+    textRu: 'Видел твой девлог про backpressure в Channel — профиль показал 94% Match к нашей Platform-команде.',
+    time: '14:22',
+  },
+  {
+    id: 'c2',
+    from: 'me',
+    textEn: 'Thanks! Just pushed the benchmark numbers to the Project Hub too.',
+    textRu: 'Спасибо! Только что обновил и бенчмарки в Project Hub.',
+    time: '14:23',
+  },
+];
+
+const CHAT_QUICK_REPLIES = [
+  {
+    id: 'qr1',
+    en: 'Share architecture notes',
+    ru: 'Скинуть заметки по архитектуре',
+    replyEn: 'Awesome — let’s review the SignalR hub diagram tomorrow at 11:00.',
+    replyRu: 'Отлично — давай разберём схему SignalR-хаба завтра в 11:00.',
+  },
+  {
+    id: 'qr2',
+    en: 'Send % Match breakdown',
+    ru: 'Показать разбор % Match',
+    replyEn: 'Matched on .NET 10, PostgreSQL, SignalR, and Docker (4/4 core tags).',
+    replyRu: 'Совпадение по .NET 10, PostgreSQL, SignalR и Docker (4/4 ключевых тега).',
+  },
+  {
+    id: 'qr3',
+    en: 'Schedule tech sync',
+    ru: 'Назначить тех-синк',
+    replyEn: 'Invite sent! Looking forward to discussing your recent devlogs.',
+    replyRu: 'Инвайт отправлен! Обсудим твои последние девлоги на звонке.',
+  },
+];
+
+const STACK_OPTIONS = [
+  'TypeScript',
+  'React 19',
+  'Next.js',
+  'C# / .NET 10',
+  'PostgreSQL',
+  'SignalR',
+  'Docker',
+  'Go',
+];
+
+const VACANCIES: VacancyTemplate[] = [
+  {
+    id: 'v1',
+    company: 'VectorCore Systems',
+    roleEn: 'Fullstack Product Engineer',
+    roleRu: 'Fullstack-инженер продукта',
+    format: 'Remote',
+    seniority: 'Middle',
+    requiredStack: ['TypeScript', 'React 19', 'Next.js', 'C# / .NET 10', 'PostgreSQL'],
+    comp: '$4,800 – $6,400',
+  },
+  {
+    id: 'v2',
+    company: 'StreamGrid Labs',
+    roleEn: 'Backend & Realtime Architect',
+    roleRu: 'Backend-архитектор (Realtime)',
+    format: 'Hybrid',
+    seniority: 'Senior',
+    requiredStack: ['C# / .NET 10', 'SignalR', 'PostgreSQL', 'Docker'],
+    comp: '$6,200 – $8,000',
+  },
+  {
+    id: 'v3',
+    company: 'KubePulse Cloud',
+    roleEn: 'Frontend Platform Developer',
+    roleRu: 'Frontend-разработчик платформы',
+    format: 'Remote',
+    seniority: 'Junior',
+    requiredStack: ['TypeScript', 'React 19', 'Next.js', 'Docker'],
+    comp: '$2,600 – $3,600',
+  },
+];
+
+const ROLE_PERMISSIONS: Record<CommunityRole, { en: string[]; ru: string[] }> = {
+  Owner: {
+    en: ['Manage roles & members', 'Edit community visibility', 'Publish & pin devlogs'],
+    ru: ['Управление ролями и участниками', 'Настройка видимости (Public/Private)', 'Публикация и закрепление девлогов'],
+  },
+  Admin: {
+    en: ['Approve join requests', 'Moderate posts & comments', 'Publish company vacancies'],
+    ru: ['Одобрение заявок на вступление', 'Модерация постов и комментариев', 'Публикация вакансий компании'],
+  },
+  Moderator: {
+    en: ['Review flagged devlogs', 'Manage topic tags', 'Pin community threads'],
+    ru: ['Проверка жалоб на девлоги', 'Управление тегами', 'Закрепление обсуждений'],
+  },
+  Member: {
+    en: ['Publish technical devlogs', 'Comment & react in feed', 'Apply to hub vacancies'],
+    ru: ['Публикация технических девлогов', 'Комментарии и реакции в ленте', 'Отклики на вакансии хаба'],
+  },
+};
+
+const SCRAMBLE_CHARS = '0123456789ABCDEF#>_*';
 
 export default function Home() {
   const { language, setLanguage } = useLanguage();
   const isRu = language === 'ru';
 
-  const [dashView, setDashView] = useState<'overview' | 'projects' | 'devlogs' | 'vacancies'>('overview');
-  const [chartTab, setChartTab] = useState<'commits' | 'views' | 'match'>('commits');
-  const [featureTabA, setFeatureTabA] = useState<number>(0);
-  const [featureTabB, setFeatureTabB] = useState<number>(0);
-  const [hoveredBar, setHoveredBar] = useState<number>(4);
-  const [starredRows, setStarredRows] = useState<Record<number, boolean>>({ 0: true, 2: true });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const hudCoordsRef = useRef<HTMLSpanElement>(null);
+  const heroStageRef = useRef<HTMLDivElement>(null);
+  const scrambleTimerRef = useRef<number | null>(null);
+  const chatTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setFeatureTabA((prev) => (prev + 1) % 3);
-    }, 6500);
-    return () => clearInterval(timer);
+  const heroFinalWord = isRu ? 'карьеру.' : 'career.';
+  const [heroScrambled, setHeroScrambled] = useState<string | null>(null);
+
+  const [previewTab, setPreviewTab] = useState<PreviewTab>('feed');
+  const [activeDevlogIdx, setActiveDevlogIdx] = useState(0);
+  const [likedDevlogs, setLikedDevlogs] = useState<Record<string, boolean>>({ 'signalr-backpressure': true });
+  const [savedDevlogs, setSavedDevlogs] = useState<Record<string, boolean>>({});
+
+  const [projectFilter, setProjectFilter] = useState<string>('All');
+  const [starredProjects, setStarredProjects] = useState<Record<string, boolean>>({ hyperflow: true });
+
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT);
+  const [peerTyping, setPeerTyping] = useState(false);
+
+  const [selectedStack, setSelectedStack] = useState<string[]>([
+    'TypeScript',
+    'React 19',
+    'Next.js',
+    'C# / .NET 10',
+    'PostgreSQL',
+  ]);
+  const [selectedSeniority, setSelectedSeniority] = useState<Seniority>('Middle');
+
+  const [mdMode, setMdMode] = useState<'preview' | 'raw'>('preview');
+  const [lifecycleStage, setLifecycleStage] = useState<ProjectStage>('Beta');
+  const [communityRole, setCommunityRole] = useState<CommunityRole>('Owner');
+
+  const handleRootPointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
+    const root = rootRef.current;
+    if (root) {
+      root.style.setProperty('--cx', `${e.clientX}px`);
+      root.style.setProperty('--cy', `${e.clientY}px`);
+    }
+    if (hudCoordsRef.current) {
+      const x = String(Math.round(e.clientX)).padStart(4, '0');
+      const y = String(Math.round(e.clientY)).padStart(4, '0');
+      hudCoordsRef.current.textContent = `X:${x} Y:${y}`;
+    }
   }, []);
 
-  const toggleStarRow = (idx: number) => {
-    setStarredRows((prev) => ({ ...prev, [idx]: !prev[idx] }));
-  };
+  const handleGlassPointerMove = useCallback((e: PointerEvent<HTMLElement>) => {
+    const panel = e.currentTarget;
+    const rect = panel.getBoundingClientRect();
+    panel.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    panel.style.setProperty('--my', `${e.clientY - rect.top}px`);
+  }, []);
 
-  const dashboardRows = [
-    {
-      date: '25.10.2026',
-      statusRu: 'Релиз',
-      statusEn: 'Released',
-      metric: '+148 ★',
-      project: 'Compile Core v2.5',
-      stack: 'Next.js 15 • .NET 10',
-      detailRu: 'Мини-профили и девлоги',
-      detailEn: 'Mini-profiles & devlogs',
-    },
-    {
-      date: '24.10.2026',
-      statusRu: 'Девлог',
-      statusEn: 'Devlog',
-      metric: '98% Match',
-      project: 'HyperFlow Engine',
-      stack: 'C# 13 • SignalR',
-      detailRu: 'Оркестратор пайплайнов',
-      detailEn: 'Pipeline orchestrator',
-    },
-    {
-      date: '23.10.2026',
-      statusRu: 'Вакансия',
-      statusEn: 'Vacancy',
-      metric: '$6,800',
-      project: 'VectorCore AI',
-      stack: 'TypeScript • React 19',
-      detailRu: 'Senior Fullstack (Remote)',
-      detailEn: 'Senior Fullstack (Remote)',
-    },
-    {
-      date: '22.10.2026',
-      statusRu: 'Бета',
-      statusEn: 'Beta',
-      metric: '+84 ★',
-      project: 'KubePulse TUI',
-      stack: 'Go • Docker • gRPC',
-      detailRu: 'Терминальный мониторинг',
-      detailEn: 'Terminal cluster monitor',
-    },
-    {
-      date: '21.10.2026',
-      statusRu: 'Релиз',
-      statusEn: 'Released',
-      metric: '+219 ★',
-      project: 'NeuralRAG Local',
-      stack: 'Python • PostgreSQL',
-      detailRu: 'Векторный индекс без облака',
-      detailEn: 'Local vector search index',
-    },
-    {
-      date: '20.10.2026',
-      statusRu: 'Вакансия',
-      statusEn: 'Vacancy',
-      metric: '$7,400',
-      project: 'CloudSpan Systems',
-      stack: '.NET 10 • PostgreSQL',
-      detailRu: 'Lead Backend Architect',
-      detailEn: 'Lead Backend Architect',
-    },
-  ];
+  const triggerScramble = useCallback(() => {
+    if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    if (scrambleTimerRef.current !== null) {
+      window.clearInterval(scrambleTimerRef.current);
+    }
 
-  const filteredRows =
-    dashView === 'overview'
-      ? dashboardRows
-      : dashView === 'projects'
-      ? dashboardRows.filter((r) => r.statusEn === 'Released' || r.statusEn === 'Beta')
-      : dashView === 'devlogs'
-      ? dashboardRows.filter((r) => r.statusEn === 'Devlog' || r.statusEn === 'Released')
-      : dashboardRows.filter((r) => r.statusEn === 'Vacancy');
+    let frame = 0;
+    const total = 14;
+    scrambleTimerRef.current = window.setInterval(() => {
+      frame += 1;
+      const revealed = Math.floor((frame / total) * heroFinalWord.length);
+      let next = '';
+      for (let i = 0; i < heroFinalWord.length; i += 1) {
+        next +=
+          i < revealed
+            ? heroFinalWord[i]
+            : SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)];
+      }
+      setHeroScrambled(next);
+      if (frame >= total) {
+        setHeroScrambled(null);
+        if (scrambleTimerRef.current !== null) {
+          window.clearInterval(scrambleTimerRef.current);
+          scrambleTimerRef.current = null;
+        }
+      }
+    }, 32);
+  }, [heroFinalWord]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const sections = Array.from(root.querySelectorAll<HTMLElement>('.reveal-section'));
+
+    const updateScroll = () => {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = maxScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
+      root.style.setProperty('--scroll-progress', progress.toFixed(4));
+
+      if (!prefersReduced && heroStageRef.current) {
+        const rect = heroStageRef.current.getBoundingClientRect();
+        const vh = window.innerHeight;
+        const enterRatio = Math.min(1, Math.max(0, (vh - rect.top) / (vh * 0.72)));
+        const tilt = ((1 - enterRatio) * 6).toFixed(2);
+        const scale = (0.965 + enterRatio * 0.035).toFixed(4);
+        heroStageRef.current.style.setProperty('--stage-tilt', `${tilt}deg`);
+        heroStageRef.current.style.setProperty('--stage-scale', scale);
+      }
+    };
+
+    window.addEventListener('scroll', updateScroll, { passive: true });
+    updateScroll();
+
+    if (prefersReduced || !('IntersectionObserver' in window)) {
+      sections.forEach((s) => s.classList.add('in-view'));
+      return () => {
+        window.removeEventListener('scroll', updateScroll);
+      };
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in-view');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12 },
+    );
+
+    sections.forEach((section) => observer.observe(section));
+
+    return () => {
+      window.removeEventListener('scroll', updateScroll);
+      observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scrambleTimerRef.current !== null) window.clearInterval(scrambleTimerRef.current);
+      if (chatTimerRef.current !== null) window.clearTimeout(chatTimerRef.current);
+    };
+  }, []);
+
+  const toggleStackOption = useCallback((tech: string) => {
+    setSelectedStack((prev) =>
+      prev.includes(tech)
+        ? prev.length > 1
+          ? prev.filter((item) => item !== tech)
+          : prev
+        : [...prev, tech],
+    );
+  }, []);
+
+  const handleQuickChatReply = useCallback((replyId: string) => {
+    const template = CHAT_QUICK_REPLIES.find((q) => q.id === replyId);
+    if (!template) return;
+
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const timestamp = `${hh}:${mm}`;
+
+    setChatMessages((prev) => [
+      ...prev.slice(-3),
+      {
+        id: `me-${Date.now()}`,
+        from: 'me',
+        textEn: template.en,
+        textRu: template.ru,
+        time: timestamp,
+      },
+    ]);
+    setPeerTyping(true);
+
+    if (chatTimerRef.current !== null) {
+      window.clearTimeout(chatTimerRef.current);
+    }
+    chatTimerRef.current = window.setTimeout(() => {
+      setPeerTyping(false);
+      setChatMessages((prev) => [
+        ...prev.slice(-3),
+        {
+          id: `peer-${Date.now()}`,
+          from: 'peer',
+          textEn: template.replyEn,
+          textRu: template.replyRu,
+          time: timestamp,
+        },
+      ]);
+    }, 600);
+  }, []);
+
+  const filteredProjects = useMemo(() => {
+    if (projectFilter === 'All') return PROJECTS;
+    return PROJECTS.filter((p) => p.stack.includes(projectFilter));
+  }, [projectFilter]);
+
+  const rankedVacancies = useMemo(() => {
+    const seniorityOrder: Record<Seniority, number> = { Junior: 1, Middle: 2, Senior: 3 };
+    return VACANCIES.map((vacancy) => {
+      const matched = vacancy.requiredStack.filter((tech) => selectedStack.includes(tech));
+      const stackRatio = matched.length / vacancy.requiredStack.length;
+      const levelDiff = Math.abs(seniorityOrder[selectedSeniority] - seniorityOrder[vacancy.seniority]);
+      const levelBonus = levelDiff === 0 ? 15 : levelDiff === 1 ? 7 : 0;
+      const score = Math.min(99, Math.max(18, Math.round(stackRatio * 84 + levelBonus)));
+      return { ...vacancy, matched, score };
+    }).sort((a, b) => b.score - a.score);
+  }, [selectedStack, selectedSeniority]);
+
+  const activeDevlog = DEVLOGS[activeDevlogIdx] ?? DEVLOGS[0];
+  const devlogLikes = activeDevlog.baseLikes + (likedDevlogs[activeDevlog.id] ? 1 : 0);
 
   return (
-    <div className="min-h-screen bg-[#020203] text-zinc-100 font-sans selection:bg-white selection:text-black overflow-x-hidden">
-      <style>{`
-        @keyframes floatSlow {
-          0%, 100% { transform: translateY(0px) rotate(0deg); }
-          50% { transform: translateY(-14px) rotate(1.5deg); }
-        }
-        @keyframes pulseGlow {
-          0%, 100% { opacity: 0.4; transform: scale(1); }
-          50% { opacity: 0.85; transform: scale(1.04); }
-        }
-        @keyframes dashFlow {
-          to { stroke-dashoffset: -24; }
-        }
-        .animate-float-slow {
-          animation: floatSlow 8s ease-in-out infinite;
-        }
-        .animate-pulse-glow {
-          animation: pulseGlow 5s ease-in-out infinite;
-        }
-        .animate-dash-flow {
-          animation: dashFlow 1.8s linear infinite;
-        }
-        .dot-matrix-bg {
-          background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
-          background-size: 20px 20px;
-        }
-      `}</style>
+    <div className="compile-landing" ref={rootRef} onPointerMove={handleRootPointerMove}>
+      <div className="scroll-progress-bar" aria-hidden="true" />
+      <div className="blueprint-bg" aria-hidden="true" />
+      <div className="blueprint-spotlight" aria-hidden="true" />
+      <div className="ambient-orb orb-1" aria-hidden="true" />
+      <div className="ambient-orb orb-2" aria-hidden="true" />
 
-      <div className="w-full border-b border-white/[0.08] bg-[#020203]/85 backdrop-blur-xl sticky top-0 z-50">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 h-16 sm:h-24 border-x border-white/[0.08] flex items-center justify-between relative">
-          <Crosshair className="absolute -bottom-[8px] -left-[4.5px]" />
-          <Crosshair className="absolute -bottom-[8px] -right-[4.5px]" />
+      <div className="relative z-10">
 
-          <Link href="/" className="flex items-center gap-2.5 sm:gap-3.5 group">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 100 100"
-              className="w-7 h-7 sm:w-9 sm:h-9 border border-white/20 rounded-xl bg-black transition-transform duration-300 group-hover:scale-105 shadow-[0_0_25px_rgba(255,255,255,0.12)] shrink-0"
-            >
-              <rect width="100" height="100" rx="26" fill="#000000" />
-              <g fill="#FFFFFF">
-                <path d="M 50,25 L 80,45 H 65 L 50,36 L 35,45 H 20 Z" />
-                <path d="M 50,42 L 80,62 H 65 L 50,53 L 35,62 H 20 Z" />
-                <path d="M 50,59 L 80,79 H 65 L 50,70 L 35,79 H 20 Z" />
-              </g>
-            </svg>
-            <span className="font-bold text-sm sm:text-lg tracking-[0.15em] sm:tracking-[0.2em] uppercase text-white">
-              COMPILE
-            </span>
-          </Link>
-
-          <nav className="hidden md:flex items-center gap-10 text-sm font-medium text-zinc-400">
-            <Link href="/feed" className="hover:text-white transition">
-              {isRu ? 'Лента' : 'Product'}
-            </Link>
-            <Link href="/other" className="hover:text-white transition">
-              {isRu ? 'Проекты' : 'Projects'}
-            </Link>
-            <Link href="/vacancies" className="hover:text-white transition">
-              {isRu ? 'Вакансии' : 'Vacancies'}
-            </Link>
-            <Link href="/search" className="hover:text-white transition">
-              {isRu ? 'Сообщества' : 'Communities'}
-            </Link>
-          </nav>
-
-          <div className="flex items-center gap-3 sm:gap-5">
-            <div className="text-xs font-mono flex items-center gap-2">
-              <button
-                onClick={() => setLanguage('en')}
-                className={`cursor-pointer transition ${
-                  !isRu ? 'text-white font-semibold' : 'text-zinc-600 hover:text-zinc-400'
-                }`}
-              >
-                EN
-              </button>
-              <span className="text-zinc-700">/</span>
-              <button
-                onClick={() => setLanguage('ru')}
-                className={`cursor-pointer transition ${
-                  isRu ? 'text-white font-semibold' : 'text-zinc-600 hover:text-zinc-400'
-                }`}
-              >
-                RU
-              </button>
-            </div>
-
-            <Link
-              href="/register"
-              className="text-xs sm:text-sm font-medium text-white px-3.5 py-2 sm:px-6 sm:py-3 rounded-full border border-white/25 hover:border-white hover:bg-white hover:text-black transition-all duration-200 shadow-[0_0_25px_rgba(255,255,255,0.08)] whitespace-nowrap"
-            >
-              {isRu ? 'Начать бесплатно' : 'Start for free'}
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      <section className="w-full border-b border-white/[0.08] relative overflow-hidden">
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 w-[230vw] sm:w-[185vw] h-[230vw] sm:h-[185vw] rounded-full border-t border-white/45 bg-[radial-gradient(ellipse_at_top,rgba(255,255,255,0.09)_0%,rgba(255,255,255,0.02)_28%,transparent_60%)] shadow-[0_-30px_140px_rgba(255,255,255,0.18)]" />
-        <div className="pointer-events-none absolute top-[380px] left-1/2 -translate-x-1/2 w-[680px] h-[220px] bg-white/[0.13] blur-[110px] rounded-full animate-pulse-glow" />
-
-        <div className="max-w-[1380px] mx-auto border-x border-white/[0.08] relative pt-24 sm:pt-32 pb-24 sm:pb-32 px-6 sm:px-14">
-          <div className="relative z-10 text-center max-w-4xl mx-auto pt-8 sm:pt-12">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/15 bg-white/[0.04] backdrop-blur-md text-[11px] font-mono uppercase tracking-[0.22em] text-zinc-300 mb-8 shadow-[0_0_25px_rgba(255,255,255,0.08)]">
-              <Zap className="w-3.5 h-3.5 text-white fill-white" />
-              <span>
-                {isRu
-                  ? 'ПЛАТФОРМА ПОРТФОЛИО И КАРЬЕРЫ РАЗРАБОТЧИКОВ'
-                  : 'DEVELOPER PORTFOLIO & CAREER PLATFORM'}
+        <header className="sticky top-0 z-50 px-4 pt-3.5">
+          <nav
+            aria-label="Primary"
+            className="max-w-[1252px] mx-auto h-16 px-5 rounded-xl border border-white/10 bg-[#0a0a0c]/75 backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center justify-between gap-4"
+          >
+            <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+              <CompileLogoMark
+                width={26}
+                height={24}
+                className="text-white transition-transform duration-200 group-hover:scale-105"
+              />
+              <span className="font-semibold text-sm tracking-[0.08em] text-white">COMPILE</span>
+              <span className="hidden sm:inline font-mono text-[11px] text-zinc-500">
+                v2.0 // DEV HUB
               </span>
-            </div>
+            </Link>
 
-            <h1 className="text-4xl sm:text-6xl lg:text-[68px] font-bold tracking-tight text-white leading-[1.08]">
-              {isRu ? (
-                <>
-                  Собери свой Код и Карьеру
-                  <br />в Одном Месте
-                </>
-              ) : (
-                <>
-                  Compile your Code &amp; Career
-                  <br />
-                  in One Place
-                </>
-              )}
-            </h1>
+            <ul className="hidden lg:flex items-center gap-7 font-mono text-xs text-zinc-400">
+              <li>
+                <a href="#preview" className="hover:text-white transition">
+                  [01] {isRu ? 'ОБЗОР' : 'PREVIEW'}
+                </a>
+              </li>
+              <li>
+                <a href="#match" className="hover:text-white transition">
+                  [02] % MATCH
+                </a>
+              </li>
+              <li>
+                <a href="#ecosystem" className="hover:text-white transition">
+                  [03] {isRu ? 'ЭКОСИСТЕМА' : 'ECOSYSTEM'}
+                </a>
+              </li>
+              <li>
+                <a href="#stack" className="hover:text-white transition">
+                  [04] {isRu ? 'СТЕК' : 'STACK'}
+                </a>
+              </li>
+            </ul>
 
-            <p className="mt-7 text-sm sm:text-base text-zinc-400 max-w-xl mx-auto leading-relaxed">
-              {isRu
-                ? 'Единая платформа для демонстрации проектов, ведения записей разработки с подсветкой кода и прямого отклика на вакансии по совпадению стека.'
-                : 'All-in-one platform to showcase engineering projects, publish syntax-highlighted devlogs, and match with tech teams.'}
-            </p>
-
-            <div className="mt-9 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-              <Link
-                href="/feed"
-                className="inline-flex items-center gap-3 px-7 py-3.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold transition shadow-[0_0_35px_rgba(255,255,255,0.28)]"
+            <div className="flex items-center gap-3">
+              <span
+                ref={hudCoordsRef}
+                aria-hidden="true"
+                className="hidden xl:inline-block font-mono text-[10.5px] tracking-wider text-zinc-500 bg-white/[0.03] border border-white/10 rounded px-2.5 py-1 min-w-[116px] text-center tabular-nums"
               >
-                <span>{isRu ? 'Открыть платформу' : 'Open Workspace'}</span>
-                <span className="w-5 h-5 rounded-full bg-black text-white flex items-center justify-center">
-                  <ArrowRight className="w-3 h-3" />
-                </span>
-              </Link>
+                X:0000 Y:0000
+              </span>
+
+              <div className="font-mono text-[11px] flex items-center gap-1.5 px-2 py-1 rounded border border-white/10 bg-white/[0.03]">
+                <button
+                  type="button"
+                  onClick={() => setLanguage('en')}
+                  className={`cursor-pointer transition ${
+                    !isRu ? 'text-white font-semibold' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  EN
+                </button>
+                <span className="text-zinc-700">/</span>
+                <button
+                  type="button"
+                  onClick={() => setLanguage('ru')}
+                  className={`cursor-pointer transition ${
+                    isRu ? 'text-white font-semibold' : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  RU
+                </button>
+              </div>
+
               <Link
                 href="/login"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full border border-white/15 bg-black/60 hover:border-white/35 text-xs sm:text-sm text-zinc-300 hover:text-white transition"
+                className="hidden sm:inline-block font-mono text-xs text-zinc-400 hover:text-white transition px-2"
               >
-                {isRu ? 'Войти в аккаунт' : 'Sign In'}
+                {isRu ? 'Войти' : 'Sign In'}
+              </Link>
+              <Link
+                href="/register"
+                className="font-mono text-xs text-white bg-white/[0.09] hover:bg-white/[0.16] border border-white/15 hover:border-white/35 rounded px-3.5 py-2 transition whitespace-nowrap"
+              >
+                {isRu ? 'Открыть' : 'Launch App'}
               </Link>
             </div>
+          </nav>
+        </header>
 
-            <div className="relative h-16 mt-8 flex items-center justify-center pointer-events-none">
-              <div className="flex items-center gap-8 opacity-80">
-                <span className="w-1 h-1 rounded-full bg-white animate-ping" />
-                <span className="w-1.5 h-1.5 rounded-full bg-zinc-300" />
-                <span className="w-1 h-1 rounded-full bg-white" />
-                <span className="w-2 h-2 rounded-full bg-white blur-[1px] animate-pulse" />
-                <span className="w-1 h-1 rounded-full bg-zinc-400" />
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+        <main className="max-w-[1252px] mx-auto px-5 sm:px-8 lg:px-10">
+
+          <section id="preview" className="pt-14 sm:pt-20">
+            <div className="max-w-3xl mx-auto text-center flex flex-col items-center">
+              <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border border-white/12 bg-white/[0.04] backdrop-blur-md font-mono text-[11px] tracking-[0.14em] uppercase text-zinc-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_#fff] live-pulse-dot" />
+                <span>
+                  {isRu
+                    ? 'FIG. 00 // СЕТЬ РАЗРАБОТЧИКОВ И КАРЬЕРНЫЙ ХАБ'
+                    : 'FIG. 00 // DEVELOPER NETWORK & CAREER HUB'}
+                </span>
+              </div>
+
+              <h1 className="mt-6 text-4xl sm:text-6xl lg:text-[4.6rem] font-semibold tracking-[-0.04em] leading-[1.03] text-white">
+                {isRu ? (
+                  <>
+                    <span className="bg-gradient-to-b from-white to-white/70 bg-clip-text text-transparent">
+                      Компилируй код.
+                    </span>
+                    <br />
+                    <span className="bg-gradient-to-b from-white to-white/70 bg-clip-text text-transparent">
+                      Строй{' '}
+                    </span>
+                    <span
+                      onMouseEnter={triggerScramble}
+                      className="font-mono font-medium border-b border-dashed border-white/30 pb-0.5 cursor-crosshair drop-shadow-[0_0_24px_rgba(255,255,255,0.28)]"
+                    >
+                      {heroScrambled ?? heroFinalWord}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="bg-gradient-to-b from-white to-white/70 bg-clip-text text-transparent">
+                      Compile your code.
+                    </span>
+                    <br />
+                    <span className="bg-gradient-to-b from-white to-white/70 bg-clip-text text-transparent">
+                      Ship your{' '}
+                    </span>
+                    <span
+                      onMouseEnter={triggerScramble}
+                      className="font-mono font-medium border-b border-dashed border-white/30 pb-0.5 cursor-crosshair drop-shadow-[0_0_24px_rgba(255,255,255,0.28)]"
+                    >
+                      {heroScrambled ?? heroFinalWord}
+                    </span>
+                  </>
+                )}
+              </h1>
+
+              <p className="mt-6 text-sm sm:text-base text-zinc-400 max-w-xl leading-relaxed">
+                {isRu
+                  ? 'Технические девлоги с подсветкой кода и LaTeX, витрина репозиториев, SignalR-чат и честный расчёт % Match по твоему реальному стеку.'
+                  : 'Technical devlogs with code highlighting & LaTeX, interactive project showcases, real-time SignalR messaging, and stack-verified % Match vacancies.'}
+              </p>
+
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+                <Link
+                  href="/feed"
+                  className="inline-flex items-center gap-2 font-mono text-xs sm:text-sm font-medium bg-white text-black hover:bg-zinc-200 px-5 py-3 rounded transition shadow-[0_0_28px_rgba(255,255,255,0.16)] group"
+                >
+                  <span>{isRu ? 'Открыть ленту' : 'Open Workspace'}</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+                <Link
+                  href="/register"
+                  className="inline-flex items-center gap-2 font-mono text-xs sm:text-sm bg-white/[0.04] hover:bg-white/[0.09] text-white border border-white/15 hover:border-white/30 px-5 py-3 rounded backdrop-blur-md transition"
+                >
+                  {isRu ? 'Создать профиль' : 'Create Account'}
+                </Link>
               </div>
             </div>
-          </div>
 
-          <div className="relative z-10 mt-2 max-w-[1160px] mx-auto rounded-3xl border border-white/20 bg-[#070709]/95 shadow-[0_-25px_110px_rgba(255,255,255,0.13)] overflow-hidden">
-            <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[600px]">
-              <div className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] p-6 flex flex-col justify-between bg-[#050507]">
-                <div>
-                  <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.03] mb-7">
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                      <div className="w-6 h-6 rounded-md bg-white text-black font-mono text-xs font-bold flex items-center justify-center">
-                        C
+            <div className="hero-perspective mt-12 sm:mt-14 max-w-[1080px] mx-auto relative">
+              <div ref={heroStageRef} className="hero-stage relative">
+
+                <span className="hidden sm:block pointer-events-none absolute -top-3 -left-3 w-3 h-3 border-t border-l border-zinc-600" />
+                <span className="hidden sm:block pointer-events-none absolute -top-3 -right-3 w-3 h-3 border-t border-r border-zinc-600" />
+                <span className="hidden sm:block pointer-events-none absolute -bottom-3 -left-3 w-3 h-3 border-b border-l border-zinc-600" />
+                <span className="hidden sm:block pointer-events-none absolute -bottom-3 -right-3 w-3 h-3 border-b border-r border-zinc-600" />
+
+                <div
+                  onPointerMove={handleGlassPointerMove}
+                  className="compile-glass rounded-xl overflow-hidden"
+                >
+
+                  <div className="px-4 py-2.5 border-b border-white/10 bg-white/[0.02] flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5" aria-hidden="true">
+                        <span className="w-2 h-2 rounded-full border border-white/20 bg-white/10" />
+                        <span className="w-2 h-2 rounded-full border border-white/20 bg-white/10" />
+                        <span className="w-2 h-2 rounded-full border border-white/20 bg-white/10" />
                       </div>
-                      <span className="text-xs font-semibold text-white">Compile OS</span>
+                      <span className="font-mono text-[11px] text-zinc-400">
+                        FIG. 01 // LIVE WORKSPACE PREVIEW
+                      </span>
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+
+                    <div
+                      className="inline-flex items-center gap-1 p-1 rounded border border-white/10 bg-black/50 font-mono text-[11px]"
+                      role="tablist"
+                      aria-label="Compile workspace preview tabs"
+                    >
+                      {(
+                        [
+                          { id: 'feed', labelEn: 'Devlog Feed', labelRu: 'Лента девлогов', icon: Code2 },
+                          { id: 'projects', labelEn: 'Project Hub', labelRu: 'Проекты', icon: GitBranch },
+                          { id: 'chat', labelEn: 'SignalR Chat', labelRu: 'SignalR Чат', icon: MessageCircle },
+                        ] as const
+                      ).map((tab) => {
+                        const Icon = tab.icon;
+                        const active = previewTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => setPreviewTab(tab.id)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded transition cursor-pointer ${
+                              active
+                                ? 'bg-white text-black font-medium'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            <span>{isRu ? tab.labelRu : tab.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600 px-2 mb-3">
-                    {isRu ? 'Навигация' : 'Workspace'}
-                  </div>
+                  <div className="p-5 sm:p-7 min-h-[380px]">
+                    {previewTab === 'feed' && (
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
 
-                  <div className="space-y-1.5">
-                    {[
-                      {
-                        id: 'overview' as const,
-                        labelRu: 'Дашборд профиля',
-                        labelEn: 'Dashboard',
-                        icon: Layers,
-                      },
-                      {
-                        id: 'projects' as const,
-                        labelRu: 'Мини-профили проектов',
-                        labelEn: 'Projects',
-                        icon: GitBranch,
-                      },
-                      {
-                        id: 'devlogs' as const,
-                        labelRu: 'Лента девлогов',
-                        labelEn: 'Devlogs & Code',
-                        icon: Code2,
-                      },
-                      {
-                        id: 'vacancies' as const,
-                        labelRu: 'Вакансии (% Match)',
-                        labelEn: 'Job Matches',
-                        icon: Briefcase,
-                      },
-                    ].map((item) => {
-                      const Icon = item.icon;
-                      const active = dashView === item.id;
+                        <div className="lg:col-span-4 space-y-2.5">
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                            {isRu ? 'Выбери девлог' : 'Select a devlog'}
+                          </div>
+                          {DEVLOGS.map((post, idx) => {
+                            const selected = activeDevlogIdx === idx;
+                            return (
+                              <button
+                                key={post.id}
+                                type="button"
+                                onClick={() => setActiveDevlogIdx(idx)}
+                                className={`w-full text-left p-3.5 rounded-lg border transition cursor-pointer ${
+                                  selected
+                                    ? 'bg-white/[0.08] border-white/25 text-white'
+                                    : 'bg-black/30 border-white/8 text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between font-mono text-[10px] text-zinc-500">
+                                  <span>{post.project}</span>
+                                  <span>{post.time}</span>
+                                </div>
+                                <div className="mt-1.5 text-xs font-medium leading-snug">
+                                  {isRu ? post.titleRu : post.titleEn}
+                                </div>
+                              </button>
+                            );
+                          })}
+                          <div className="p-3 rounded-lg border border-dashed border-white/10 font-mono text-[11px] text-zinc-500">
+                            {isRu
+                              ? 'Лайкай и сохраняй посты прямо в превью →'
+                              : 'Try liking or bookmarking the post →'}
+                          </div>
+                        </div>
+
+                        <div className="lg:col-span-8 p-5 rounded-lg border border-white/10 bg-black/45 flex flex-col justify-between">
+                          <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-white/8">
+                              <div className="flex items-center gap-2.5">
+                                <span className="w-8 h-8 rounded-full border border-white/20 bg-white/[0.06] flex items-center justify-center font-mono text-xs text-white">
+                                  {activeDevlog.author.slice(0, 2).toUpperCase()}
+                                </span>
+                                <div>
+                                  <div className="text-xs font-medium text-white">
+                                    {activeDevlog.author}{' '}
+                                    <span className="font-mono text-zinc-500">
+                                      {activeDevlog.handle}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-zinc-500">{activeDevlog.role}</div>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {activeDevlog.tags.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="font-mono text-[10px] px-2 py-0.5 rounded border border-white/10 bg-white/[0.03] text-zinc-300"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+
+                            <h3 className="mt-4 text-base sm:text-lg font-medium text-white">
+                              {isRu ? activeDevlog.titleRu : activeDevlog.titleEn}
+                            </h3>
+                            <p className="mt-2 text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                              {isRu ? activeDevlog.summaryRu : activeDevlog.summaryEn}
+                            </p>
+
+                            <pre className="mt-4 p-3.5 rounded-md border border-white/10 bg-[#050507] font-mono text-[11.5px] leading-relaxed text-zinc-200 overflow-x-auto">
+                              <code>{activeDevlog.code}</code>
+                            </pre>
+                          </div>
+
+                          <div className="mt-5 pt-3.5 border-t border-white/8 flex items-center justify-between font-mono text-xs">
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLikedDevlogs((prev) => ({
+                                    ...prev,
+                                    [activeDevlog.id]: !prev[activeDevlog.id],
+                                  }))
+                                }
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border transition cursor-pointer ${
+                                  likedDevlogs[activeDevlog.id]
+                                    ? 'bg-white text-black border-white'
+                                    : 'bg-white/[0.03] text-zinc-300 border-white/10 hover:border-white/30'
+                                }`}
+                              >
+                                <Heart className="w-3.5 h-3.5" />
+                                <span>{devlogLikes}</span>
+                              </button>
+                              <span className="inline-flex items-center gap-1.5 text-zinc-500">
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>{activeDevlog.comments}</span>
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSavedDevlogs((prev) => ({
+                                  ...prev,
+                                  [activeDevlog.id]: !prev[activeDevlog.id],
+                                }))
+                              }
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border transition cursor-pointer ${
+                                savedDevlogs[activeDevlog.id]
+                                  ? 'bg-white/15 text-white border-white/35'
+                                  : 'bg-transparent text-zinc-400 border-white/10 hover:text-white'
+                              }`}
+                            >
+                              <Bookmark className="w-3.5 h-3.5" />
+                              <span>
+                                {savedDevlogs[activeDevlog.id]
+                                  ? isRu
+                                    ? 'Сохранено'
+                                    : 'Saved'
+                                  : isRu
+                                  ? 'В закладки'
+                                  : 'Bookmark'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {previewTab === 'projects' && (
+                      <div className="space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="font-mono text-xs text-zinc-400">
+                            {isRu ? 'Фильтр по стеку:' : 'Filter by stack:'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                            {['All', '.NET 10', 'Next.js', 'SignalR'].map((filter) => (
+                              <button
+                                key={filter}
+                                type="button"
+                                onClick={() => setProjectFilter(filter)}
+                                className={`px-3 py-1 rounded border transition cursor-pointer ${
+                                  projectFilter === filter
+                                    ? 'bg-white text-black border-white font-medium'
+                                    : 'bg-black/40 text-zinc-400 border-white/10 hover:text-white'
+                                }`}
+                              >
+                                {filter}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {filteredProjects.map((proj) => {
+                            const starred = Boolean(starredProjects[proj.id]);
+                            const starsCount = proj.baseStars + (starred ? 1 : 0);
+                            return (
+                              <div
+                                key={proj.id}
+                                className="p-5 rounded-lg border border-white/10 bg-black/45 flex flex-col justify-between gap-5"
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-mono text-[10px] px-2 py-0.5 rounded border border-white/15 bg-white/[0.04] text-zinc-300">
+                                      {proj.stage}
+                                    </span>
+                                    <span className="font-mono text-[10px] text-zinc-500">
+                                      {proj.devlogs} {isRu ? 'девлогов' : 'devlogs'}
+                                    </span>
+                                  </div>
+                                  <h3 className="mt-3.5 text-sm font-semibold text-white">
+                                    {proj.name}
+                                  </h3>
+                                  <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+                                    {isRu ? proj.descRu : proj.descEn}
+                                  </p>
+                                </div>
+
+                                <div className="space-y-3">
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {proj.stack.map((tech) => (
+                                      <span
+                                        key={tech}
+                                        className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/[0.04] text-zinc-400"
+                                      >
+                                        {tech}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setStarredProjects((prev) => ({
+                                        ...prev,
+                                        [proj.id]: !prev[proj.id],
+                                      }))
+                                    }
+                                    className={`w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded border font-mono text-xs transition cursor-pointer ${
+                                      starred
+                                        ? 'bg-white text-black border-white font-medium'
+                                        : 'bg-white/[0.03] text-zinc-300 border-white/10 hover:border-white/30'
+                                    }`}
+                                  >
+                                    <Star className="w-3.5 h-3.5" />
+                                    <span>{starsCount}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {previewTab === 'chat' && (
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                        <div className="lg:col-span-4 p-4 rounded-lg border border-white/10 bg-black/45 flex flex-col justify-between gap-4">
+                          <div>
+                            <div className="flex items-center justify-between pb-3 border-b border-white/8">
+                              <span className="font-mono text-xs text-white">SignalR /chathub</span>
+                              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-zinc-300">
+                                <span className="w-1.5 h-1.5 rounded-full bg-white live-pulse-dot" />
+                                LIVE
+                              </span>
+                            </div>
+                            <div className="mt-3 p-3 rounded border border-white/15 bg-white/[0.05]">
+                              <div className="text-xs font-medium text-white">
+                                VectorCore Tech Lead
+                              </div>
+                              <div className="font-mono text-[10px] text-zinc-400 mt-0.5">
+                                {isRu ? 'Онлайн · WebSocket' : 'Online · WebSocket'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                              {isRu ? 'Быстрый ответ:' : 'Quick reply:'}
+                            </div>
+                            {CHAT_QUICK_REPLIES.map((qr) => (
+                              <button
+                                key={qr.id}
+                                type="button"
+                                onClick={() => handleQuickChatReply(qr.id)}
+                                className="w-full text-left px-3 py-2 rounded border border-white/10 bg-white/[0.03] hover:bg-white/[0.09] hover:border-white/25 font-mono text-[11px] text-zinc-300 flex items-center justify-between gap-2 transition cursor-pointer"
+                              >
+                                <span className="truncate">{isRu ? qr.ru : qr.en}</span>
+                                <Send className="w-3 h-3 shrink-0 text-zinc-500" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="lg:col-span-8 p-5 rounded-lg border border-white/10 bg-black/45 flex flex-col justify-between min-h-[300px]">
+                          <div className="space-y-3">
+                            {chatMessages.map((msg) => (
+                              <div
+                                key={msg.id}
+                                className={`flex ${
+                                  msg.from === 'me' ? 'justify-end' : 'justify-start'
+                                }`}
+                              >
+                                <div
+                                  className={`max-w-[82%] px-4 py-2.5 rounded-lg text-xs leading-relaxed border ${
+                                    msg.from === 'me'
+                                      ? 'bg-white text-black border-white'
+                                      : 'bg-white/[0.05] text-zinc-200 border-white/10'
+                                  }`}
+                                >
+                                  <div>{isRu ? msg.textRu : msg.textEn}</div>
+                                  <div
+                                    className={`mt-1 font-mono text-[9.5px] ${
+                                      msg.from === 'me' ? 'text-zinc-600' : 'text-zinc-500'
+                                    }`}
+                                  >
+                                    {msg.time}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+
+                            {peerTyping && (
+                              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded border border-white/10 bg-white/[0.03] font-mono text-[11px] text-zinc-400">
+                                <span className="w-1.5 h-1.5 rounded-full bg-white live-pulse-dot" />
+                                <span>
+                                  {isRu ? 'Собеседник печатает...' : 'Peer is typing...'}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="mt-4 pt-3 border-t border-white/8 flex items-center justify-between font-mono text-[10.5px] text-zinc-500">
+                            <span>ASP.NET Core SignalR · JWT Bearer</span>
+                            <span>{isRu ? 'Нажми ответ слева' : 'Click a reply on the left'}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="match" className="mt-28 sm:mt-32 reveal-section">
+            <div className="font-mono text-[11.5px] tracking-[0.14em] uppercase text-zinc-500">
+              SECTION 01 // VACANCY MATCHING ENGINE
+            </div>
+            <h2 className="mt-3 text-3xl sm:text-5xl font-medium tracking-[-0.035em] text-white">
+              {isRu ? 'Узнай свой % Match до отклика.' : 'See your real % Match before you apply.'}
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+              <div
+                onPointerMove={handleGlassPointerMove}
+                className="compile-glass lg:col-span-5 rounded-lg p-6 sm:p-8 flex flex-col justify-between gap-6"
+              >
+                <div>
+                  <div className="font-mono text-[11px] text-zinc-500 uppercase tracking-wider">
+                    {isRu ? 'Твой стек (кликни чтобы выбрать)' : 'Your Tech Stack (click to toggle)'}
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {STACK_OPTIONS.map((tech) => {
+                      const active = selectedStack.includes(tech);
                       return (
                         <button
-                          key={item.id}
-                          onClick={() => setDashView(item.id)}
-                          className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs transition cursor-pointer ${
+                          key={tech}
+                          type="button"
+                          onClick={() => toggleStackOption(tech)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border font-mono text-xs transition cursor-pointer ${
                             active
-                              ? 'bg-white/[0.09] text-white font-medium border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]'
-                              : 'text-zinc-500 hover:text-zinc-300 hover:bg-white/[0.03]'
+                              ? 'bg-white text-black border-white font-medium'
+                              : 'bg-black/40 text-zinc-400 border-white/10 hover:border-white/30 hover:text-white'
                           }`}
                         >
-                          <Icon className="w-4 h-4" />
-                          <span>{isRu ? item.labelRu : item.labelEn}</span>
+                          {active && <Check className="w-3 h-3" />}
+                          <span>{tech}</span>
                         </button>
                       );
                     })}
                   </div>
+
+                  <div className="mt-7 font-mono text-[11px] text-zinc-500 uppercase tracking-wider">
+                    {isRu ? 'Грейд' : 'Seniority Level'}
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {(['Junior', 'Middle', 'Senior'] as const).map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        onClick={() => setSelectedSeniority(level)}
+                        className={`py-2 rounded border font-mono text-xs transition cursor-pointer ${
+                          selectedSeniority === level
+                            ? 'bg-white/[0.12] text-white border-white/40'
+                            : 'bg-black/40 text-zinc-500 border-white/10 hover:text-zinc-300'
+                        }`}
+                      >
+                        {level}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="hidden lg:block pt-5 border-t border-white/[0.06]">
-                  <div className="p-3.5 rounded-xl border border-white/10 bg-white/[0.02] flex items-center justify-between">
-                    <div>
-                      <div className="text-[10px] font-mono text-zinc-500">SIGNALR HUB</div>
-                      <div className="text-xs font-medium text-white mt-0.5">
-                        {isRu ? 'В сети • 12 мс' : 'Connected • 12 ms'}
-                      </div>
-                    </div>
-                    <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-                  </div>
+                <div className="pt-4 border-t border-white/10 flex items-center justify-between font-mono text-[11px] text-zinc-400">
+                  <span>VacancyRecommendationScorer</span>
+                  <Link href="/vacancies" className="text-white hover:underline">
+                    {isRu ? 'Все вакансии →' : 'Browse all →'}
+                  </Link>
                 </div>
               </div>
 
-              <div className="lg:col-span-9 p-6 sm:p-8 flex flex-col justify-between bg-[#070709]">
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-white/[0.07]">
-                  <div className="flex items-center gap-2.5 text-sm font-medium text-zinc-200">
-                    <Layers className="w-4 h-4 text-zinc-500" />
-                    <span>
-                      {dashView === 'overview'
-                        ? isRu
-                          ? 'Обзор инженерного профиля'
-                          : 'Engineering Overview'
-                        : dashView === 'projects'
-                        ? isRu
-                          ? 'Репозитории и релизы'
-                          : 'Repositories & Releases'
-                        : dashView === 'devlogs'
-                        ? isRu
-                          ? 'Хронология девлогов'
-                          : 'Devlog Timeline'
-                        : isRu
-                        ? 'Подходящие вакансии'
-                        : 'Matched Vacancies'}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                    <Link
-                      href="/profile"
-                      className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-mono text-zinc-300 transition"
-                    >
-                      + {isRu ? 'Новый проект' : 'New Project'}
-                    </Link>
-                    <Link
-                      href="/feed"
-                      className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-mono text-zinc-300 transition"
-                    >
-                      &gt;_ {isRu ? 'Опубликовать код' : 'Post Snippet'}
-                    </Link>
-                    <Link
-                      href="/vacancies"
-                      className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-mono text-zinc-300 transition"
-                    >
-                      {isRu ? 'Вакансии' : 'Jobs'}
-                    </Link>
-                  </div>
+              <div
+                onPointerMove={handleGlassPointerMove}
+                className="compile-glass lg:col-span-7 rounded-lg p-6 sm:p-8 space-y-3.5"
+              >
+                <div className="flex items-center justify-between pb-3 border-b border-white/10 font-mono text-[11px] text-zinc-500">
+                  <span>
+                    {isRu ? 'ЖИВОЕ СОРТИРОВАННОЕ СОВПАДЕНИЕ' : 'LIVE SORTED COMPATIBILITY'}
+                  </span>
+                  <span>
+                    {selectedStack.length} {isRu ? 'тегов' : 'tags'} · {selectedSeniority}
+                  </span>
                 </div>
 
-                <div className="my-6 p-6 rounded-2xl border border-white/[0.08] bg-[#0a0a0d] grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-                  <div className="md:col-span-4 flex flex-col justify-between space-y-5">
-                    <div>
-                      <div className="text-xs text-zinc-500">
-                        {isRu ? 'Индекс профиля и охват' : 'Profile Index & Reach'}
+                {rankedVacancies.map((vac) => (
+                  <div
+                    key={vac.id}
+                    className="p-4 rounded-lg border border-white/10 bg-black/45 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-white">
+                            {isRu ? vac.roleRu : vac.roleEn}
+                          </span>
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded border border-white/10 text-zinc-400">
+                            {vac.seniority} · {vac.format}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] text-zinc-500 mt-0.5">
+                          {vac.company} · {vac.comp}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3 mt-1.5">
-                        <span className="text-3xl sm:text-4xl font-bold text-white tracking-tight font-mono">
-                          {chartTab === 'commits'
-                            ? '98.4%'
-                            : chartTab === 'views'
-                            ? '14,820'
-                            : '642 ★'}
-                        </span>
-                        <span className="w-6 h-6 rounded-full border border-white/15 bg-white/5 flex items-center justify-center text-zinc-400">
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        </span>
-                      </div>
-                      <div className="inline-block mt-2.5 px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10px] font-mono text-zinc-400">
-                        {isRu ? 'Обновлено только что' : 'Updated 1 min ago'}
+
+                      <div className="font-mono text-sm font-semibold text-white">
+                        {vac.score}% Match
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-2">
-                      <Link
-                        href="/register"
-                        className="px-3.5 py-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white hover:text-black text-xs font-medium transition"
-                      >
-                        + {isRu ? 'Добавить стек' : 'Add Stack'}
-                      </Link>
+                    <div className="h-1.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                      <div
+                        className="h-full bg-white transition-all duration-300"
+                        style={{ width: `${vac.score}%` }}
+                      />
                     </div>
-                  </div>
 
-                  <div className="md:col-span-8">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                      <div className="inline-flex flex-wrap p-1 rounded-xl border border-white/10 bg-black text-xs">
-                        {[
-                          { id: 'commits' as const, ru: 'Совпадение стека', en: 'Stack Match' },
-                          { id: 'views' as const, ru: 'Просмотры кода', en: 'Code Views' },
-                          { id: 'match' as const, ru: 'Звёзды проектов', en: 'Project Stars' },
-                        ].map((t) => (
-                          <button
-                            key={t.id}
-                            onClick={() => setChartTab(t.id)}
-                            className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                              chartTab === t.id
-                                ? 'bg-white/15 text-white font-medium'
-                                : 'text-zinc-500 hover:text-zinc-300'
+                    <div className="flex flex-wrap gap-1.5">
+                      {vac.requiredStack.map((tech) => {
+                        const hit = vac.matched.includes(tech);
+                        return (
+                          <span
+                            key={tech}
+                            className={`font-mono text-[10px] px-2 py-0.5 rounded border ${
+                              hit
+                                ? 'border-white/35 bg-white/10 text-white'
+                                : 'border-white/8 bg-transparent text-zinc-500'
                             }`}
                           >
-                            {isRu ? t.ru : t.en}
-                          </button>
-                        ))}
-                      </div>
-                      <span className="text-[11px] font-mono text-zinc-500 border border-white/10 rounded-lg px-2.5 py-1">
-                        {isRu ? 'За неделю' : 'This Week'}
-                      </span>
-                    </div>
-
-                    <div className="relative h-36 w-full">
-                      <svg viewBox="0 0 500 120" className="w-full h-full overflow-visible">
-                        <defs>
-                          <linearGradient id="lineGlow" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
-                            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.0" />
-                          </linearGradient>
-                        </defs>
-                        <line x1="0" y1="25" x2="500" y2="25" stroke="rgba(255,255,255,0.05)" />
-                        <line x1="0" y1="60" x2="500" y2="60" stroke="rgba(255,255,255,0.05)" />
-                        <line x1="0" y1="95" x2="500" y2="95" stroke="rgba(255,255,255,0.05)" />
-
-                        <path
-                          d={
-                            chartTab === 'commits'
-                              ? 'M 10,85 L 75,62 L 140,78 L 205,68 L 270,38 L 335,54 L 395,44 L 395,110 L 10,110 Z'
-                              : chartTab === 'views'
-                              ? 'M 10,90 L 75,75 L 140,55 L 205,62 L 270,30 L 335,42 L 395,28 L 395,110 L 10,110 Z'
-                              : 'M 10,80 L 75,70 L 140,65 L 205,48 L 270,45 L 335,34 L 395,22 L 395,110 L 10,110 Z'
-                          }
-                          fill="url(#lineGlow)"
-                        />
-
-                        <path
-                          d={
-                            chartTab === 'commits'
-                              ? 'M 10,85 L 75,62 L 140,78 L 205,68 L 270,38 L 335,54 L 395,44'
-                              : chartTab === 'views'
-                              ? 'M 10,90 L 75,75 L 140,55 L 205,62 L 270,30 L 335,42 L 395,28'
-                              : 'M 10,80 L 75,70 L 140,65 L 205,48 L 270,45 L 335,34 L 395,22'
-                          }
-                          fill="none"
-                          stroke="#ffffff"
-                          strokeWidth="2"
-                        />
-
-                        <path
-                          d="M 395,44 L 445,34 L 490,48"
-                          fill="none"
-                          stroke="rgba(255,255,255,0.35)"
-                          strokeWidth="1.5"
-                          strokeDasharray="4 4"
-                          className="animate-dash-flow"
-                        />
-
-                        <line
-                          x1="395"
-                          y1="44"
-                          x2="395"
-                          y2="110"
-                          stroke="rgba(255,255,255,0.4)"
-                          strokeDasharray="3 3"
-                        />
-                        <circle cx="395" cy="44" r="4" fill="#ffffff" />
-                        <circle
-                          cx="395"
-                          cy="44"
-                          r="9"
-                          fill="none"
-                          stroke="rgba(255,255,255,0.4)"
-                        />
-                      </svg>
-
-                      <div className="absolute top-1 right-12 px-3 py-1.5 rounded-xl border border-white/20 bg-black/90 backdrop-blur-md text-[11px] font-mono shadow-lg">
-                        <div className="text-zinc-400">
-                          {isRu ? 'Рейтинг стека' : 'Live Telemetry'}
-                        </div>
-                        <div className="text-white font-semibold">
-                          •{' '}
-                          {chartTab === 'commits'
-                            ? '98.4% Match'
-                            : chartTab === 'views'
-                            ? '+2,410 views'
-                            : '+148 stars'}
-                        </div>
-                      </div>
+                            {tech}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section id="ecosystem" className="mt-28 sm:mt-32 reveal-section">
+            <div className="font-mono text-[11.5px] tracking-[0.14em] uppercase text-zinc-500">
+              SECTION 02 // ECOSYSTEM
+            </div>
+            <h2 className="mt-3 text-3xl sm:text-5xl font-medium tracking-[-0.035em] text-white">
+              {isRu ? 'Без лишнего шума. Только инженерный поток.' : 'Less clutter. Pure engineering workflow.'}
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-4">
+
+              <article
+                onPointerMove={handleGlassPointerMove}
+                className="compile-glass rounded-lg p-7 sm:p-8 flex flex-col justify-between gap-6"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      MOD. 01 — MARKDOWN &amp; KATEX
+                    </span>
+                    <div className="inline-flex p-0.5 rounded border border-white/10 bg-black/50 font-mono text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setMdMode('preview')}
+                        className={`px-2 py-1 rounded cursor-pointer transition ${
+                          mdMode === 'preview' ? 'bg-white text-black font-medium' : 'text-zinc-400'
+                        }`}
+                      >
+                        PREVIEW
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMdMode('raw')}
+                        className={`px-2 py-1 rounded cursor-pointer transition ${
+                          mdMode === 'raw' ? 'bg-white text-black font-medium' : 'text-zinc-400'
+                        }`}
+                      >
+                        RAW MD
+                      </button>
+                    </div>
+                  </div>
+                  <h3 className="mt-5 text-xl font-medium text-white">
+                    {isRu ? 'Девлоги с кодом и формулами' : 'Devlogs with syntax & math'}
+                  </h3>
+                  <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+                    {isRu
+                      ? 'GFM-разметка, подсветка кода на rehype-highlight, формулы LaTeX и медиавложения.'
+                      : 'Full GFM Markdown, syntax-highlighted code blocks, KaTeX math, and media uploads.'}
+                  </p>
                 </div>
 
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="p-2 rounded-lg border border-white/10 bg-white/[0.03] text-zinc-400">
-                        <Search className="w-3.5 h-3.5" />
-                      </span>
-                      <span className="px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] text-[11px] font-mono text-zinc-400 flex items-center gap-1.5">
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
-                        {isRu ? 'Фильтры' : 'Filters'}
-                      </span>
+                <div className="p-4 rounded border border-white/10 bg-black/45 font-mono text-xs min-h-[108px] flex flex-col justify-center">
+                  {mdMode === 'preview' ? (
+                    <div className="space-y-2">
+                      <div className="text-white font-sans font-medium">
+                        {isRu ? 'Сложность индексации: O(n log n)' : 'Index Complexity: O(n log n)'}
+                      </div>
+                      <div className="text-zinc-400">score = ∑ (w_i · match_i) · e^(-λΔt)</div>
                     </div>
-                    <span className="text-[11px] font-mono text-zinc-500">
-                      {isRu ? 'Нажми ★ чтобы отметить' : 'Click ★ to bookmark'}
+                  ) : (
+                    <pre className="text-zinc-300 whitespace-pre-wrap">
+                      {'### Index Complexity\n$$score = \\sum (w_i \\cdot match_i) \\cdot e^{-\\lambda \\Delta t}$$'}
+                    </pre>
+                  )}
+                </div>
+              </article>
+
+              <article
+                onPointerMove={handleGlassPointerMove}
+                className="compile-glass rounded-lg p-7 sm:p-8 flex flex-col justify-between gap-6"
+              >
+                <div>
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    MOD. 02 — PROJECT HUB LIFECYCLE
+                  </span>
+                  <h3 className="mt-5 text-xl font-medium text-white">
+                    {isRu ? 'Витрина от идеи до релиза' : 'Showcase from draft to release'}
+                  </h3>
+                  <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+                    {isRu
+                      ? 'Привязывай девлоги к репозиториям, управляй статусом и собирай звёзды сообщества.'
+                      : 'Link devlogs directly to repositories, track release stage, and gather community stars.'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded border border-white/10 bg-black/45 space-y-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['In Development', 'Beta', 'Released'] as const).map((stage) => (
+                      <button
+                        key={stage}
+                        type="button"
+                        onClick={() => setLifecycleStage(stage)}
+                        className={`font-mono text-[10.5px] px-2.5 py-1 rounded border transition cursor-pointer ${
+                          lifecycleStage === stage
+                            ? 'bg-white text-black border-white font-medium'
+                            : 'bg-white/[0.03] text-zinc-400 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        {stage}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between font-mono text-xs pt-2 border-t border-white/8">
+                    <span className="text-zinc-300">compile-core.git</span>
+                    <span className="text-white">
+                      {lifecycleStage === 'In Development'
+                        ? 'v0.4.0-alpha'
+                        : lifecycleStage === 'Beta'
+                        ? 'v0.9.2-rc1'
+                        : 'v2.0.0-stable'}
                     </span>
                   </div>
-
-                  <div className="rounded-xl border border-white/[0.08] overflow-x-auto bg-[#050507]">
-                    <div className="min-w-[540px]">
-                      <div className="grid grid-cols-12 px-4 py-2.5 border-b border-white/[0.07] text-[10px] font-mono text-zinc-500 uppercase">
-                        <div className="col-span-2">{isRu ? 'Дата' : 'Date'}</div>
-                        <div className="col-span-3">{isRu ? 'Статус / Метрика' : 'Status / Metric'}</div>
-                        <div className="col-span-3">{isRu ? 'Проект / Компания' : 'Project / Company'}</div>
-                        <div className="col-span-2 hidden sm:block">{isRu ? 'Стек' : 'Tech Stack'}</div>
-                        <div className="col-span-2 text-right">{isRu ? 'Детали' : 'Details'}</div>
-                      </div>
-
-                      <div className="divide-y divide-white/[0.05]">
-                        {filteredRows.map((row, idx) => {
-                          const isStarred = !!starredRows[idx];
-                          return (
-                            <div
-                              key={idx}
-                              onClick={() => toggleStarRow(idx)}
-                              className="grid grid-cols-12 items-center px-4 py-3 text-xs hover:bg-white/[0.03] transition cursor-pointer"
-                            >
-                              <div className="col-span-2 font-mono text-zinc-400 flex items-center gap-2.5">
-                                <span
-                                  className={`w-4 h-4 rounded flex items-center justify-center border transition text-[10px] ${
-                                    isStarred
-                                      ? 'bg-white border-white text-black'
-                                      : 'border-white/15 text-transparent'
-                                  }`}
-                                >
-                                  ★
-                                </span>
-                                <span>{row.date}</span>
-                              </div>
-                              <div className="col-span-3 flex items-center gap-2.5">
-                                <span className="px-2 py-0.5 rounded bg-white/[0.06] border border-white/10 text-[10px] font-mono text-zinc-200">
-                                  {isRu ? row.statusRu : row.statusEn}
-                                </span>
-                                <span className="font-mono text-white font-medium">{row.metric}</span>
-                              </div>
-                              <div className="col-span-3 font-medium text-zinc-200 truncate pr-2">
-                                {row.project}
-                              </div>
-                              <div className="col-span-2 hidden sm:block font-mono text-[11px] text-zinc-400 truncate pr-2">
-                                {row.stack}
-                              </div>
-                              <div className="col-span-4 sm:col-span-2 text-right text-zinc-500 truncate">
-                                {isRu ? row.detailRu : row.detailEn}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+              </article>
 
-      <section className="w-full border-b border-white/[0.08] relative">
-        <div className="max-w-[1380px] mx-auto border-x border-white/[0.08] relative py-40 sm:py-56 px-8 flex items-center justify-center overflow-hidden">
-          <svg
-            viewBox="0 0 200 200"
-            className="w-[420px] sm:w-[540px] h-[420px] sm:h-[540px] absolute opacity-40 animate-float-slow pointer-events-none"
-          >
-            <defs>
-              <filter id="glowFilter" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="4" result="blur" />
-                <feComposite in="SourceGraphic" in2="blur" operator="over" />
-              </filter>
-            </defs>
-            <g
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth="1.4"
-              filter="url(#glowFilter)"
-              strokeLinejoin="round"
-            >
-              <path d="M 100,28 L 172,76 H 136 L 100,52 L 64,76 H 28 Z" />
-              <path d="M 100,72 L 172,120 H 136 L 100,96 L 64,120 H 28 Z" />
-              <path d="M 100,116 L 172,164 H 136 L 100,140 L 64,164 H 28 Z" />
-            </g>
-          </svg>
-
-          <h2 className="relative z-10 max-w-4xl text-center text-2xl sm:text-4xl font-bold uppercase tracking-wider text-white leading-[1.45]">
-            {isRu
-              ? 'COMPILE ДАЁТ ПОЛНУЮ СИСТЕМУ ДЛЯ ДЕМОНСТРАЦИИ ПРОЕКТОВ, ВЕДЕНИЯ ДЕВЛОГОВ И ПОИСКА РАБОТЫ — ЧТОБЫ ТВОЙ КОД И ОПЫТ ГОВОРИЛИ САМИ ЗА СЕБЯ'
-              : 'COMPILE GIVES YOU A COMPLETE SYSTEM TO SHOWCASE PROJECTS, PUBLISH DEVLOGS, AND MATCH WITH TECH TEAMS — SO YOUR CODE SPEAKS FOR ITSELF'}
-          </h2>
-        </div>
-      </section>
-
-      <section className="w-full border-b border-white/[0.08]">
-        <div className="max-w-[1380px] mx-auto border-x border-white/[0.08]">
-          <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/[0.08] relative">
-            <div className="p-9 sm:p-12 flex flex-col justify-between min-h-[440px] relative group">
-              <Crosshair className="absolute -top-[8px] -left-[4.5px]" />
-              <Crosshair className="absolute -top-[8px] -right-[4.5px] hidden md:block" />
-              <Crosshair className="absolute -bottom-[8px] -left-[4.5px]" />
-              <div>
-                <h3 className="text-base sm:text-lg font-semibold text-white">
-                  {isRu ? 'Мини-профили проектов' : 'Interactive Project Profiles'}
-                </h3>
-                <p className="text-xs sm:text-sm text-zinc-400 mt-3 leading-relaxed">
-                  {isRu
-                    ? 'Единая витрина твоих репозиториев со статусом релиза, галереей скриншотов и хронологией девлогов.'
-                    : 'A unified showcase bringing all your repositories, release stages, and devlog updates into one source of truth.'}
-                </p>
-              </div>
-
-              <div className="mt-10 rounded-2xl border border-white/15 bg-[#08080b] p-5 shadow-[0_0_45px_rgba(255,255,255,0.04)] group-hover:border-white/30 transition">
-                <div className="text-[11px] text-zinc-500 font-mono">
-                  {isRu ? 'Суммарный рейтинг проектов' : 'Total Project Stars'}
-                </div>
-                <div className="text-2xl sm:text-3xl font-bold text-white font-mono mt-1">
-                  1,482 ★
-                </div>
-                <div className="text-[11px] font-mono text-zinc-300 mt-1">
-                  ↑ 24.8% {isRu ? 'за последний месяц' : 'vs last month'}
-                </div>
-
-                <div className="mt-5 space-y-2.5 border-t border-white/[0.07] pt-4">
-                  <div className="flex items-center justify-between text-xs py-1">
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                      <span className="w-7 h-7 rounded-full border border-white/15 bg-white/5 flex items-center justify-center font-mono text-[10px]">
-                        01
-                      </span>
-                      <div>
-                        <div className="text-zinc-200 font-medium text-xs">Compile Network</div>
-                        <div className="text-[10px] text-zinc-500 font-mono">Next.js • .NET 10</div>
-                      </div>
-                    </div>
-                    <span className="font-mono text-xs text-white">+640 ★ &rsaquo;</span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs py-1">
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                      <span className="w-7 h-7 rounded-full border border-white/15 bg-white/5 flex items-center justify-center font-mono text-[10px]">
-                        02
-                      </span>
-                      <div>
-                        <div className="text-zinc-200 font-medium text-xs">HyperFlow Engine</div>
-                        <div className="text-[10px] text-zinc-500 font-mono">C# 13 • SignalR</div>
-                      </div>
-                    </div>
-                    <span className="font-mono text-xs text-zinc-300">+842 ★ &rsaquo;</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-9 sm:p-12 flex flex-col justify-between min-h-[440px] relative group">
-              <Crosshair className="absolute -top-[8px] -right-[4.5px] hidden md:block" />
-              <Crosshair className="absolute -bottom-[8px] -left-[4.5px]" />
-              <div>
-                <h3 className="text-base sm:text-lg font-semibold text-white">
-                  {isRu ? 'Синхронизация кода и девлогов' : 'Code & Devlog Integrations'}
-                </h3>
-                <p className="text-xs sm:text-sm text-zinc-400 mt-3 leading-relaxed">
-                  {isRu
-                    ? 'Публикуй фрагменты кода с подсветкой 20+ языков, формулами и привязкой к конкретному проекту.'
-                    : 'Publish syntax-highlighted code across 20+ languages with Markdown preview and direct project linking.'}
-                </p>
-              </div>
-
-              <div className="mt-10 rounded-2xl border border-white/15 bg-[#08080b] p-5 shadow-[0_0_45px_rgba(255,255,255,0.04)] group-hover:border-white/30 transition">
-                <div className="flex items-center gap-3 pb-3.5 border-b border-white/[0.07]">
-                  <span className="w-7 h-7 rounded-lg bg-white text-black flex items-center justify-center font-mono text-xs font-bold">
-                    &gt;_
-                  </span>
-                  <div>
-                    <div className="text-xs font-semibold text-white">
-                      {isRu ? 'Реалтайм компиляция стека' : 'Realtime Stack Telemetry'}
-                    </div>
-                    <div className="text-[10px] text-zinc-500">
-                      {isRu ? 'Синхронизировано во всех разделах' : 'Synced across all modules'}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-4 space-y-2.5">
-                  {[
-                    { name: 'GitHub Repositories', statusRu: 'Подключено', statusEn: 'Connected' },
-                    { name: 'Monaco / Prism Syntax', statusRu: 'Активно', statusEn: 'Connected' },
-                    { name: 'SignalR WebSockets', statusRu: 'Подключено', statusEn: 'Connected' },
-                  ].map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl border border-white/[0.06] bg-black text-xs"
-                    >
-                      <span className="text-zinc-200 font-medium">{item.name}</span>
-                      <span className="text-[10px] font-mono text-zinc-400">
-                        • {isRu ? item.statusRu : item.statusEn}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-9 sm:p-12 flex flex-col justify-between min-h-[440px] relative group">
-              <Crosshair className="absolute -top-[8px] -right-[4.5px]" />
-              <Crosshair className="absolute -bottom-[8px] -left-[4.5px]" />
-              <Crosshair className="absolute -bottom-[8px] -right-[4.5px]" />
-              <div>
-                <h3 className="text-base sm:text-lg font-semibold text-white">
-                  {isRu ? 'Аналитика совпадения вакансий' : 'Custom Career Match Reports'}
-                </h3>
-                <p className="text-xs sm:text-sm text-zinc-400 mt-3 leading-relaxed">
-                  {isRu
-                    ? 'Алгоритм автоматически считает % совпадения твоего стека с открытыми вакансиями компаний.'
-                    : 'Go beyond static resumes — see real-time stack match percentages against open engineering roles.'}
-                </p>
-              </div>
-
-              <div className="mt-10 rounded-2xl border border-white/15 bg-[#08080b] p-5 shadow-[0_0_45px_rgba(255,255,255,0.04)] group-hover:border-white/30 transition">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <div className="text-xs font-semibold text-white">
-                      {isRu ? 'Рейтинг откликов' : 'Offer Match Rate'}
-                    </div>
-                    <div className="text-[10px] text-zinc-500">
-                      {isRu ? 'Наведи на столбец графика' : 'Hover bars to inspect'}
-                    </div>
-                  </div>
-                  <span className="text-xs font-mono font-bold text-white">
-                    {[78, 82, 86, 91, 96, 99][hoveredBar]}% Match
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-6 gap-2.5 items-end h-32 pt-4 px-1">
-                  {[
-                    { m: 'Apr', h: '45%' },
-                    { m: 'May', h: '60%' },
-                    { m: 'Jun', h: '52%' },
-                    { m: 'Jul', h: '75%' },
-                    { m: 'Aug', h: '92%' },
-                    { m: 'Sep', h: '100%' },
-                  ].map((b, i) => (
-                    <div
-                      key={b.m}
-                      onMouseEnter={() => setHoveredBar(i)}
-                      className="flex flex-col items-center gap-2 h-full justify-end cursor-pointer"
-                    >
-                      <div className="w-full bg-white/[0.06] rounded-t-md h-full flex items-end overflow-hidden p-0.5">
-                        <div
-                          style={{ height: b.h }}
-                          className={`w-full rounded-t transition-all duration-300 ${
-                            hoveredBar === i
-                              ? 'bg-white shadow-[0_0_15px_rgba(255,255,255,0.6)]'
-                              : 'bg-zinc-600/70'
-                          }`}
-                        />
-                      </div>
-                      <span className="text-[10px] font-mono text-zinc-500">{b.m}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/[0.08] border-t border-white/[0.08]">
-            <Link
-              href="/other"
-              className="px-9 sm:px-12 py-9 flex items-center justify-between hover:bg-white/[0.02] transition"
-            >
-              <span className="text-sm font-semibold text-white">
-                {isRu ? 'Сообщества и Компании' : 'Communities & Company Hubs'}
-              </span>
-              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-white/15 text-zinc-400">
-                /c/[slug]
-              </span>
-            </Link>
-            <Link
-              href="/messages"
-              className="px-9 sm:px-12 py-9 flex items-center justify-between hover:bg-white/[0.02] transition"
-            >
-              <span className="text-sm font-semibold text-white">
-                {isRu ? 'Реалтайм Мессенджер SignalR' : 'SignalR Direct Messaging'}
-              </span>
-              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-white/20 bg-white/5 text-white">
-                LIVE
-              </span>
-            </Link>
-            <Link
-              href="/settings"
-              className="px-9 sm:px-12 py-9 flex items-center justify-between hover:bg-white/[0.02] transition"
-            >
-              <span className="text-sm font-semibold text-white">
-                {isRu ? 'Двуязычный интерфейс' : 'Full Bilingual Localization'}
-              </span>
-              <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-white/15 text-zinc-400">
-                RU / EN
-              </span>
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <div className="w-full border-b border-white/[0.08]">
-        <div className="max-w-[1380px] mx-auto h-28 sm:h-40 border-x border-white/[0.08] relative">
-          <Crosshair className="absolute -bottom-[8px] -left-[4.5px]" />
-          <Crosshair className="absolute -bottom-[8px] -right-[4.5px]" />
-        </div>
-      </div>
-
-      <section className="w-full border-b border-white/[0.08]">
-        <div className="max-w-[1380px] mx-auto border-x border-white/[0.08]">
-          <div className="grid grid-cols-1 sm:grid-cols-3 border-b border-white/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
-            {[
-              {
-                id: 0,
-                ru: 'Обзор девлогов и кода',
-                en: 'Devlog & Code Overview',
-              },
-              {
-                id: 1,
-                ru: 'Мини-профили релизов',
-                en: 'Project Release Profiles',
-              },
-              {
-                id: 2,
-                ru: 'Отклики по совпадению стека',
-                en: 'Stack-Matched Applications',
-              },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setFeatureTabA(tab.id)}
-                className={`py-7 px-6 sm:px-10 text-left text-xs sm:text-sm font-medium transition relative cursor-pointer ${
-                  featureTabA === tab.id
-                    ? 'text-white bg-white/[0.02]'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
+              <article
+                onPointerMove={handleGlassPointerMove}
+                className="compile-glass rounded-lg p-7 sm:p-8 flex flex-col justify-between gap-6"
               >
-                {isRu ? tab.ru : tab.en}
-                {featureTabA === tab.id && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-white shadow-[0_0_12px_#ffffff]" />
-                )}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[520px]">
-            <div className="lg:col-span-5 p-10 sm:p-16 flex flex-col justify-center border-b lg:border-b-0 lg:border-r border-white/[0.08]">
-              <h3 className="text-2xl sm:text-4xl font-bold text-white tracking-tight leading-[1.18]">
-                {featureTabA === 0
-                  ? isRu
-                    ? 'Публикуй архитектуру и код без ожидания релиза'
-                    : 'Share your engineering progress without waiting for release day'
-                  : featureTabA === 1
-                  ? isRu
-                    ? 'Преврати каждый репозиторий в интерактивную презентацию'
-                    : 'Turn every repository into an interactive product showcase'
-                  : isRu
-                  ? 'Откликайся на вакансии с прозрачным процентом совпадения'
-                  : 'Apply to engineering roles with instant stack verification'}
-              </h3>
-
-              <p className="text-xs sm:text-sm text-zinc-400 mt-5 leading-relaxed">
-                {featureTabA === 0
-                  ? isRu
-                    ? 'Compile превращает твои рабочие заметки и сниппеты кода в структурированный девлог проекта, который видят подписчики, CTO и рекрутеры.'
-                    : 'Compile turns your daily commits and code snippets into a structured devlog timeline—giving recruiters and peers verifiable proof of your expertise.'
-                  : featureTabA === 1
-                  ? isRu
-                    ? 'Добавляй скриншоты с амбиентной подсветкой, ссылки на Live Demo и GitHub, технологический стек и стадию готовности проекта.'
-                    : 'Attach ambient-lit galleries, live demo links, tech stack badges, and release milestones to every project in your profile.'
-                  : isRu
-                  ? 'Больше никаких слепых откликов: платформа сопоставляет твой стек из проектов и опыта работы с требованиями каждой вакансии.'
-                  : 'No more blind applications: Compile automatically intersects your verified project stack with open job requirements.'}
-              </p>
-
-              <div className="mt-10">
-                <Link
-                  href="/feed"
-                  className="inline-flex items-center gap-3.5 pl-6 pr-3 py-2.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold transition shadow-[0_0_25px_rgba(255,255,255,0.2)]"
-                >
-                  <span>{isRu ? 'Попробовать' : 'Try it free'}</span>
-                  <span className="w-7 h-7 rounded-full bg-black text-white flex items-center justify-center">
-                    <ArrowRight className="w-3.5 h-3.5" />
+                <div>
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    MOD. 03 — COMMUNITIES &amp; COMPANIES (/c/[slug])
                   </span>
-                </Link>
-              </div>
-            </div>
-
-            <div className="lg:col-span-7 p-10 sm:p-16 dot-matrix-bg flex items-center justify-center">
-              <div className="w-full max-w-xl rounded-3xl border border-white/15 bg-[#060609]/95 p-8 shadow-[0_0_70px_rgba(255,255,255,0.06)]">
-                <div className="flex items-center justify-between mb-6">
-                  <div>
-                    <div className="text-xs text-zinc-500 font-mono">
-                      {featureTabA === 0
-                        ? isRu
-                          ? 'Охват девлогов и сниппетов'
-                          : 'Devlog & Code Engagement'
-                        : featureTabA === 1
-                        ? isRu
-                          ? 'Динамика звёзд проекта'
-                          : 'Project Star Velocity'
-                        : isRu
-                        ? 'Точность совпадения стека'
-                        : 'Career Stack Alignment'}
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-bold text-white font-mono mt-1">
-                      {featureTabA === 0
-                        ? '24,560 views'
-                        : featureTabA === 1
-                        ? '1,482 stars'
-                        : '96.8% match'}
-                    </div>
-                    <div className="text-[11px] font-mono text-zinc-400 mt-1">
-                      ↑ 18.4% {isRu ? 'к прошлой неделе' : 'vs last week'}
-                    </div>
-                  </div>
-                  <span className="px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.03] text-[11px] font-mono text-zinc-300">
-                    Compile Analytics
-                  </span>
+                  <h3 className="mt-5 text-xl font-medium text-white">
+                    {isRu ? 'Хабы команд и ролевой доступ' : 'Company hubs & role-based access'}
+                  </h3>
+                  <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+                    {isRu
+                      ? 'Публичные и приватные пространства с гибкими правами для команд и комьюнити.'
+                      : 'Public, restricted, or private engineering hubs with granular permissions.'}
+                  </p>
                 </div>
 
-                <div className="relative h-52 w-full pt-4">
-                  <svg viewBox="0 0 460 150" className="w-full h-full overflow-visible">
-                    <line x1="0" y1="30" x2="460" y2="30" stroke="rgba(255,255,255,0.05)" />
-                    <line x1="0" y1="75" x2="460" y2="75" stroke="rgba(255,255,255,0.05)" />
-                    <line x1="0" y1="120" x2="460" y2="120" stroke="rgba(255,255,255,0.05)" />
+                <div className="p-4 rounded border border-white/10 bg-black/45 space-y-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['Owner', 'Admin', 'Moderator', 'Member'] as const).map((role) => (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() => setCommunityRole(role)}
+                        className={`font-mono text-[10.5px] px-2.5 py-1 rounded border transition cursor-pointer ${
+                          communityRole === role
+                            ? 'bg-white text-black border-white font-medium'
+                            : 'bg-white/[0.03] text-zinc-400 border-white/10 hover:text-white'
+                        }`}
+                      >
+                        {role}
+                      </button>
+                    ))}
+                  </div>
+                  <ul className="space-y-1 font-mono text-[11px] text-zinc-300 pt-1">
+                    {(isRu
+                      ? ROLE_PERMISSIONS[communityRole].ru
+                      : ROLE_PERMISSIONS[communityRole].en
+                    ).map((perm) => (
+                      <li key={perm} className="flex items-center gap-2">
+                        <span className="text-white">›</span>
+                        <span>{perm}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </article>
 
-                    <path
-                      d={
-                        featureTabA === 0
-                          ? 'M 10,110 L 65,65 L 120,102 L 175,85 L 230,50 L 285,38 L 340,56 L 395,30 L 450,24'
-                          : featureTabA === 1
-                          ? 'M 10,115 L 65,95 L 120,82 L 175,68 L 230,58 L 285,42 L 340,35 L 395,25 L 450,18'
-                          : 'M 10,95 L 65,88 L 120,70 L 175,64 L 230,45 L 285,48 L 340,30 L 395,28 L 450,20'
-                      }
-                      fill="none"
-                      stroke="#ffffff"
-                      strokeWidth="2"
+              <article
+                onPointerMove={handleGlassPointerMove}
+                className="compile-glass rounded-lg p-7 sm:p-8 flex flex-col justify-between gap-6"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-[11px] text-zinc-500">
+                      MOD. 04 — SIGNALR &amp; EN/RU UI
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLanguage(isRu ? 'en' : 'ru')}
+                      className="font-mono text-[10.5px] px-2.5 py-1 rounded border border-white/15 bg-white/[0.05] hover:bg-white/[0.12] text-white transition cursor-pointer"
+                    >
+                      {isRu ? 'Switch to EN' : 'Переключить на RU'}
+                    </button>
+                  </div>
+                  <h3 className="mt-5 text-xl font-medium text-white">
+                    {isRu ? 'Мгновенные чаты и двуязычность' : 'Real-time WebSockets & bilingual UI'}
+                  </h3>
+                  <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+                    {isRu
+                      ? 'Живое присутствие, индикатор печати через SignalR /chathub и мгновенное переключение EN / RU.'
+                      : 'Live online presence, typing indicators over SignalR /chathub, and instant EN / RU switching.'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded border border-white/10 bg-black/45">
+                  <svg viewBox="0 0 360 44" className="w-full h-11" aria-hidden="true">
+                    <rect
+                      x="2"
+                      y="8"
+                      width="84"
+                      height="28"
+                      rx="4"
+                      fill="#0b0b0e"
+                      stroke="rgba(255,255,255,0.2)"
                     />
-                    <path
-                      d="M 10,125 L 65,105 L 120,118 L 175,92 L 230,85 L 285,78 L 340,84 L 395,66 L 450,58"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.35)"
-                      strokeWidth="1.5"
-                    />
+                    <text
+                      x="44"
+                      y="25"
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      fontSize="10"
+                      fontFamily="monospace"
+                    >
+                      CLIENT
+                    </text>
 
                     <line
-                      x1="230"
-                      y1="20"
-                      x2="230"
-                      y2="135"
-                      stroke="rgba(255,255,255,0.3)"
-                      strokeDasharray="3 3"
+                      x1="88"
+                      y1="22"
+                      x2="136"
+                      y2="22"
+                      stroke="#a3a3a3"
+                      strokeWidth="1.4"
+                      className="dash-flow"
                     />
-                    <circle cx="230" cy="50" r="4.5" fill="#ffffff" />
-                    <circle cx="230" cy="85" r="4" fill="#71717a" stroke="#ffffff" />
-                  </svg>
 
-                  <div className="absolute top-14 left-1/2 -translate-x-2 rounded-xl border border-white/20 bg-black/95 px-4 py-3 text-[11px] font-mono shadow-2xl">
-                    <div className="text-zinc-400">• {isRu ? 'Девлоги' : 'Devlogs'}: +82,400</div>
-                    <div className="text-zinc-200 mt-1">
-                      • {isRu ? 'Отклики' : 'Direct Offers'}: +57,840
+                    <rect
+                      x="138"
+                      y="8"
+                      width="84"
+                      height="28"
+                      rx="4"
+                      fill="#0b0b0e"
+                      stroke="rgba(255,255,255,0.35)"
+                    />
+                    <text
+                      x="180"
+                      y="25"
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      fontSize="10"
+                      fontFamily="monospace"
+                    >
+                      /chathub
+                    </text>
+
+                    <line
+                      x1="224"
+                      y1="22"
+                      x2="272"
+                      y2="22"
+                      stroke="#a3a3a3"
+                      strokeWidth="1.4"
+                      className="dash-flow"
+                    />
+
+                    <rect
+                      x="274"
+                      y="8"
+                      width="84"
+                      height="28"
+                      rx="4"
+                      fill="#0b0b0e"
+                      stroke="rgba(255,255,255,0.2)"
+                    />
+                    <text
+                      x="316"
+                      y="25"
+                      textAnchor="middle"
+                      fill="#ffffff"
+                      fontSize="10"
+                      fontFamily="monospace"
+                    >
+                      PEER
+                    </text>
+                  </svg>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section id="stack" className="mt-28 sm:mt-32 reveal-section">
+            <div className="font-mono text-[11.5px] tracking-[0.14em] uppercase text-zinc-500">
+              SECTION 03 // ARCHITECTURE
+            </div>
+            <h2 className="mt-3 text-3xl sm:text-5xl font-medium tracking-[-0.035em] text-white">
+              {isRu ? 'Инженерный фундамент.' : 'Engineered on a modern stack.'}
+            </h2>
+
+            <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                {
+                  idx: '[01] FRONTEND',
+                  title: 'Next.js 16 + React 19',
+                  noteEn: 'App Router, TypeScript 5, Tailwind CSS 4.',
+                  noteRu: 'App Router, TypeScript 5, Tailwind CSS 4.',
+                  icon: Sparkles,
+                },
+                {
+                  idx: '[02] BACKEND',
+                  title: 'ASP.NET Core (.NET 10)',
+                  noteEn: 'EF Core 10, ASP.NET Identity, JWT Bearer.',
+                  noteRu: 'EF Core 10, ASP.NET Identity, JWT Bearer.',
+                  icon: Terminal,
+                },
+                {
+                  idx: '[03] DATABASE',
+                  title: 'PostgreSQL (Neon)',
+                  noteEn: 'Serverless Postgres + Vercel Blob media.',
+                  noteRu: 'Serverless Postgres + Vercel Blob для медиа.',
+                  icon: Briefcase,
+                },
+                {
+                  idx: '[04] REALTIME',
+                  title: 'SignalR WebSockets',
+                  noteEn: 'Direct chats, typing & live online status.',
+                  noteRu: 'Прямые чаты, typing-индикатор и онлайн-статус.',
+                  icon: Users,
+                },
+              ].map((spec) => {
+                const Icon = spec.icon;
+                return (
+                  <div
+                    key={spec.idx}
+                    onPointerMove={handleGlassPointerMove}
+                    className="compile-glass rounded-lg p-6 flex flex-col justify-between gap-5"
+                  >
+                    <div className="flex items-center justify-between pb-3 border-b border-white/10 font-mono text-[10px] text-zinc-500">
+                      <span>{spec.idx}</span>
+                      <Icon className="w-3.5 h-3.5 text-zinc-400" />
+                    </div>
+                    <div>
+                      <div className="text-base font-medium text-white">{spec.title}</div>
+                      <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+                        {isRu ? spec.noteRu : spec.noteEn}
+                      </p>
                     </div>
                   </div>
-                </div>
-              </div>
+                );
+              })}
             </div>
-          </div>
-        </div>
-      </section>
+          </section>
 
-      <div className="w-full border-b border-white/[0.08]">
-        <div className="max-w-[1380px] mx-auto h-28 sm:h-40 border-x border-white/[0.08] relative">
-          <Crosshair className="absolute -bottom-[8px] -left-[4.5px]" />
-          <Crosshair className="absolute -bottom-[8px] -right-[4.5px]" />
-        </div>
-      </div>
+          <section className="mt-28 sm:mt-32 reveal-section">
+            <div
+              onPointerMove={handleGlassPointerMove}
+              className="compile-glass rounded-xl py-20 sm:py-24 px-6 text-center relative"
+            >
+              <span className="pointer-events-none absolute top-3.5 left-3.5 w-3.5 h-3.5 border-t border-l border-zinc-600" />
+              <span className="pointer-events-none absolute top-3.5 right-3.5 w-3.5 h-3.5 border-t border-r border-zinc-600" />
+              <span className="pointer-events-none absolute bottom-3.5 left-3.5 w-3.5 h-3.5 border-b border-l border-zinc-600" />
+              <span className="pointer-events-none absolute bottom-3.5 right-3.5 w-3.5 h-3.5 border-b border-r border-zinc-600" />
 
-      <section className="w-full border-b border-white/[0.08]">
-        <div className="max-w-[1380px] mx-auto border-x border-white/[0.08]">
-          <div className="grid grid-cols-1 sm:grid-cols-3 border-b border-white/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
-            {[
-              {
-                id: 0,
-                ru: 'Единое ядро портфолио',
-                en: 'Centralized Portfolio Core',
-              },
-              {
-                id: 1,
-                ru: 'Реактивный SignalR хаб',
-                en: 'Real-Time SignalR Hub',
-              },
-              {
-                id: 2,
-                ru: 'Безопасность и JWT Identity',
-                en: 'Role-Based Access & JWT',
-              },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setFeatureTabB(tab.id)}
-                className={`py-7 px-6 sm:px-10 text-left text-xs sm:text-sm font-medium transition relative cursor-pointer ${
-                  featureTabB === tab.id
-                    ? 'text-white bg-white/[0.02]'
-                    : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                {isRu ? tab.ru : tab.en}
-                {featureTabB === tab.id && (
-                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-white shadow-[0_0_12px_#ffffff]" />
-                )}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[520px]">
-            <div className="lg:col-span-5 p-10 sm:p-16 flex flex-col justify-center border-b lg:border-b-0 lg:border-r border-white/[0.08]">
-              <h3 className="text-2xl sm:text-4xl font-bold text-white tracking-tight leading-[1.18]">
+              <h2 className="text-3xl sm:text-5xl font-medium tracking-[-0.035em] text-white">
+                {isRu ? 'Пусть твой код говорит сам за себя.' : 'Let your code speak for itself.'}
+              </h2>
+              <p className="mt-4 text-sm sm:text-base text-zinc-400 max-w-md mx-auto">
                 {isRu
-                  ? 'Построено на надёжной инженерной архитектуре'
-                  : 'Built on high-performance engineering infrastructure'}
-              </h3>
-
-              <p className="text-xs sm:text-sm text-zinc-400 mt-5 leading-relaxed">
-                {isRu
-                  ? 'Compile объединяет Next.js 15, ASP.NET Core 10, облачную базу PostgreSQL и постоянные WebSocket-соединения SignalR с ролевым контролем доступа в сообществах и компаниях.'
-                  : 'Compile is engineered on Next.js 15, ASP.NET Core 10, serverless PostgreSQL, and persistent SignalR WebSockets with role-based permissions for communities and companies.'}
+                  ? 'Собери живое портфолио, публикуй девлоги и откликайся на вакансии с прозрачным % Match.'
+                  : 'Build a living engineering portfolio, publish devlogs, and match directly with tech teams.'}
               </p>
-
-              <div className="mt-10">
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
                 <Link
                   href="/register"
-                  className="inline-flex items-center gap-3.5 pl-6 pr-3 py-2.5 rounded-full bg-white text-black hover:bg-zinc-200 text-xs sm:text-sm font-semibold transition shadow-[0_0_25px_rgba(255,255,255,0.2)]"
+                  className="inline-flex items-center gap-2 font-mono text-xs sm:text-sm font-medium bg-white text-black hover:bg-zinc-200 px-6 py-3.5 rounded transition group"
                 >
-                  <span>{isRu ? 'Попробовать' : 'Try it free'}</span>
-                  <span className="w-7 h-7 rounded-full bg-black text-white flex items-center justify-center">
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
+                  <span>{isRu ? 'Начать бесплатно' : 'Start for free'}</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+                <Link
+                  href="/feed"
+                  className="inline-flex items-center gap-2 font-mono text-xs sm:text-sm bg-white/[0.04] hover:bg-white/[0.09] text-white border border-white/15 hover:border-white/30 px-6 py-3.5 rounded transition"
+                >
+                  {isRu ? 'Смотреть ленту' : 'Browse Feed'}
                 </Link>
               </div>
             </div>
+          </section>
+        </main>
 
-            <div className="lg:col-span-7 p-10 sm:p-16 dot-matrix-bg flex items-center justify-center">
-              <div className="w-full max-w-2xl relative py-8">
-                <div className="flex justify-center mb-7">
-                  <div className="px-5 py-2.5 rounded-xl border border-white/15 bg-[#08080c] text-xs font-mono text-zinc-200 flex items-center gap-2.5 shadow-lg">
-                    <FileCode2 className="w-4 h-4 text-white" />
-                    <span>{isRu ? 'Девлоги и Сниппеты' : 'Devlogs & Snippets'}</span>
-                  </div>
-                </div>
+        <footer className="max-w-[1252px] mx-auto px-5 sm:px-8 lg:px-10 mt-14 pb-12">
+          <div className="pt-7 border-t border-white/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <CompileLogoMark width={20} height={18} className="text-white" />
+              <span className="font-semibold text-xs tracking-[0.08em] text-white">COMPILE</span>
+              <span className="font-mono text-xs text-zinc-500">© 2026</span>
+            </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-11 gap-4 items-center">
-                  <div className="sm:col-span-3 space-y-4">
-                    <div className="px-4 py-3 rounded-xl border border-white/15 bg-[#08080c] text-xs font-mono text-zinc-200 flex items-center gap-2.5">
-                      <GitBranch className="w-4 h-4 text-white shrink-0" />
-                      <span className="truncate">{isRu ? 'Проекты' : 'Git Projects'}</span>
-                    </div>
-                    <div className="px-4 py-3 rounded-xl border border-white/15 bg-[#08080c] text-xs font-mono text-zinc-200 flex items-center gap-2.5">
-                      <Users className="w-4 h-4 text-white shrink-0" />
-                      <span className="truncate">{isRu ? 'Сообщества' : 'Communities'}</span>
-                    </div>
-                  </div>
-
-                  <div className="sm:col-span-5">
-                    <div className="rounded-2xl border border-white/35 bg-[#09090d] p-6 shadow-[0_0_55px_rgba(255,255,255,0.16)] relative">
-                      <div className="flex items-center gap-2.5 text-xs font-semibold text-white">
-                        <Cpu className="w-4 h-4 text-white" />
-                        <span>Compile Core Ledger</span>
-                      </div>
-                      <div className="text-[11px] text-zinc-500 font-mono mt-3">
-                        {isRu ? 'Индекс инженера' : 'Engineer Score'}
-                      </div>
-                      <div className="flex items-end justify-between gap-3 mt-1">
-                        <div>
-                          <div className="text-2xl font-bold text-white font-mono">98.4% Match</div>
-                          <div className="text-[11px] font-mono text-zinc-300 mt-1">
-                            ↑ 16.2% {isRu ? 'активность' : 'vs last month'}
-                          </div>
-                        </div>
-                        <svg viewBox="0 0 90 36" className="w-24 h-10">
-                          <path
-                            d="M 2,30 L 18,22 L 34,26 L 50,14 L 68,18 L 88,6"
-                            fill="none"
-                            stroke="#ffffff"
-                            strokeWidth="2"
-                          />
-                        </svg>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="sm:col-span-3 space-y-4">
-                    <div className="px-4 py-3 rounded-xl border border-white/15 bg-[#08080c] text-xs font-mono text-zinc-200 flex items-center gap-2.5">
-                      <Briefcase className="w-4 h-4 text-white shrink-0" />
-                      <span className="truncate">{isRu ? 'Вакансии' : 'Vacancies'}</span>
-                    </div>
-                    <div className="px-4 py-3 rounded-xl border border-white/15 bg-[#08080c] text-xs font-mono text-zinc-200 flex items-center gap-2.5">
-                      <Bell className="w-4 h-4 text-white shrink-0" />
-                      <span className="truncate">{isRu ? 'SignalR Чат' : 'SignalR Alerts'}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex justify-center mt-7">
-                  <div className="px-5 py-2.5 rounded-xl border border-white/15 bg-[#08080c] text-xs font-mono text-zinc-200 flex items-center gap-2.5 shadow-lg">
-                    <Shield className="w-4 h-4 text-white" />
-                    <span>{isRu ? 'JWT & PostgreSQL Cloud' : 'JWT & PostgreSQL Cloud'}</span>
-                  </div>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center gap-6 font-mono text-xs text-zinc-500">
+              <Link href="/feed" className="hover:text-white transition">
+                {isRu ? 'Лента' : 'Feed'}
+              </Link>
+              <Link href="/other" className="hover:text-white transition">
+                {isRu ? 'Проекты' : 'Projects'}
+              </Link>
+              <Link href="/vacancies" className="hover:text-white transition">
+                {isRu ? 'Вакансии' : 'Vacancies'}
+              </Link>
+              <Link href="/about" className="hover:text-white transition">
+                {isRu ? 'О платформе' : 'About'}
+              </Link>
+              <Link href="/terms" className="hover:text-white transition">
+                {isRu ? 'Условия' : 'Terms'}
+              </Link>
+              <Link href="/privacy" className="hover:text-white transition">
+                {isRu ? 'Приватность' : 'Privacy'}
+              </Link>
             </div>
           </div>
-        </div>
-      </section>
-
-      <footer className="w-full bg-[#020203]">
-        <div className="max-w-[1380px] mx-auto px-8 sm:px-12 py-12 border-x border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500 font-mono relative">
-          <Crosshair className="absolute -top-[8px] -left-[4.5px]" />
-          <Crosshair className="absolute -top-[8px] -right-[4.5px]" />
-
-          <div className="flex items-center gap-3">
-            <span className="text-white font-bold tracking-widest uppercase font-sans">
-              COMPILE
-            </span>
-            <span>&copy; 2026</span>
-            <span className="text-zinc-700">•</span>
-            <span className="text-zinc-400">compileapp.site</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-7">
-            <Link href="/feed" className="hover:text-white transition">
-              {isRu ? 'Лента' : 'Feed'}
-            </Link>
-            <Link href="/other" className="hover:text-white transition">
-              {isRu ? 'Проекты' : 'Projects'}
-            </Link>
-            <Link href="/vacancies" className="hover:text-white transition">
-              {isRu ? 'Вакансии' : 'Vacancies'}
-            </Link>
-            <Link href="/about" className="hover:text-white transition">
-              {isRu ? 'О платформе' : 'About'}
-            </Link>
-            <Link href="/terms" className="hover:text-white transition">
-              {isRu ? 'Условия' : 'Terms'}
-            </Link>
-            <Link href="/privacy" className="hover:text-white transition">
-              {isRu ? 'Приватность' : 'Privacy'}
-            </Link>
-          </div>
-        </div>
-      </footer>
+        </footer>
+      </div>
     </div>
   );
 }

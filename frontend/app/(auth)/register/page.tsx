@@ -5,6 +5,7 @@ import { AuthService } from '@/services/authService';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { CompileLogoMark } from '@/components/CompileLogo';
 
 export default function Register() {
     const router = useRouter();
@@ -99,16 +100,13 @@ export default function Register() {
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-white/[0.02] rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex flex-col items-center mb-8 relative z-10">
-          <div className="w-11 h-11 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center mb-4 shadow-inner">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">
-              <rect width="100" height="100" rx="40" fill="#000000" />
-              <g fill="#FFFFFF">
-                <path d="M 50,28 L 80,48 H 65 L 50,39 L 35,48 H 20 Z" />
-                <path d="M 50,43 L 80,63 H 65 L 50,54 L 35,63 H 20 Z" />
-                <path d="M 50,58 L 80,78 H 65 L 50,69 L 35,78 H 20 Z" />
-              </g>
-            </svg>
-          </div>
+          <Link
+            href="/"
+            aria-label="Compile"
+            className="w-11 h-11 rounded-2xl bg-zinc-900 border border-white/10 flex items-center justify-center mb-4 shadow-inner hover:border-white/25 transition"
+          >
+            <CompileLogoMark width={24} height={22} className="text-white" />
+          </Link>
           <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
             {isRu ? 'Создать аккаунт' : 'Create an account'}
           </h1>

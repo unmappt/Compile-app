@@ -8,6 +8,9 @@ import { ThemeProvider } from "@/context/ThemeContext";
 export const metadata: Metadata = {
   title: "Compile — Платформа для разработчиков",
   description: "Социальная сеть, живые портфолио, девлоги проектов и вакансии для разработчиков.",
+  icons: {
+    icon: "/compile.svg",
+  },
 };
 
 const geistSans = Geist({

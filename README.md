@@ -1,6 +1,11 @@
 <div align="center">
-  
-# Compile
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/compile-logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/compile-logo-light.svg" />
+  <img alt="Compile" src="./assets/compile-logo-dark.svg" width="280" />
+</picture>
+
 A modern developer social network, interactive portfolio platform, and career hub built for software engineers and tech companies.
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Compile-10b981?style=for-the-badge&logo=vercel&logoColor=white)](https://test-app-xi-murex.vercel.app)
