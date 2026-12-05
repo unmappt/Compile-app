@@ -574,7 +574,7 @@ export default function Home() {
 
         <main className="max-w-[1252px] mx-auto px-5 sm:px-8 lg:px-10">
 
-          <section id="preview" className="pt-14 sm:pt-20">
+          <section id="preview" className="pt-14 sm:pt-[68px]">
             <div className="max-w-3xl mx-auto text-center flex flex-col items-center">
               <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border border-white/12 bg-white/[0.04] backdrop-blur-md font-mono text-[11px] tracking-[0.14em] uppercase text-zinc-300">
                 <span className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_#fff] live-pulse-dot" />
@@ -585,7 +585,7 @@ export default function Home() {
                 </span>
               </div>
 
-              <h1 className="mt-6 text-4xl sm:text-6xl lg:text-[4.6rem] font-semibold tracking-[-0.04em] leading-[1.03] text-white">
+              <h1 className="mt-6 text-4xl sm:text-6xl lg:text-[4.35rem] font-semibold tracking-[-0.04em] leading-[1.03] text-white">
                 {isRu ? (
                   <>
                     <span className="bg-gradient-to-b from-white to-white/70 bg-clip-text text-transparent">
@@ -621,30 +621,30 @@ export default function Home() {
                 )}
               </h1>
 
-              <p className="mt-6 text-sm sm:text-base text-zinc-400 max-w-xl leading-relaxed">
+              <p className="mt-5 text-sm sm:text-[15.5px] text-zinc-400 max-w-xl leading-[25px]">
                 {isRu
                   ? 'Технические девлоги с подсветкой кода и LaTeX, витрина репозиториев, SignalR-чат и честный расчёт % Match по твоему реальному стеку.'
                   : 'Technical devlogs with code highlighting & LaTeX, interactive project showcases, real-time SignalR messaging, and stack-verified % Match vacancies.'}
               </p>
 
-              <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5">
                 <Link
                   href="/feed"
-                  className="inline-flex items-center gap-2 font-mono text-xs sm:text-sm font-medium bg-white text-black hover:bg-zinc-200 px-5 py-3 rounded transition shadow-[0_0_28px_rgba(255,255,255,0.16)] group"
+                  className="inline-flex items-center gap-2 font-mono text-[13.5px] font-medium bg-white text-black hover:bg-zinc-200 px-5 py-3 rounded-md transition shadow-[0_0_28px_rgba(255,255,255,0.16)] group"
                 >
                   <span>{isRu ? 'Открыть ленту' : 'Open Workspace'}</span>
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
                 </Link>
                 <Link
                   href="/register"
-                  className="inline-flex items-center gap-2 font-mono text-xs sm:text-sm bg-white/[0.04] hover:bg-white/[0.09] text-white border border-white/15 hover:border-white/30 px-5 py-3 rounded backdrop-blur-md transition"
+                  className="inline-flex items-center gap-2 font-mono text-[13.5px] bg-white/[0.04] hover:bg-white/[0.09] text-white border border-white/15 hover:border-white/30 px-5 py-3 rounded-md backdrop-blur-md transition"
                 >
                   {isRu ? 'Создать профиль' : 'Create Account'}
                 </Link>
               </div>
             </div>
 
-            <div className="hero-perspective mt-12 sm:mt-14 max-w-[1080px] mx-auto relative">
+            <div className="hero-perspective mt-12 max-w-[1080px] mx-auto relative">
               <div ref={heroStageRef} className="hero-stage relative">
 
                 <span className="hidden sm:block pointer-events-none absolute -top-3 -left-3 w-3 h-3 border-t border-l border-zinc-600" />
